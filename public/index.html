@@ -43,7 +43,7 @@ svg{width:min(98vw,calc(86vh*1.15));height:auto;user-select:none;touch-action:ma
 @keyframes fxFade{
   0%{opacity:0}
   8%{opacity:1}
-  78%{opacity:.95}
+  80%{opacity:.95}
   100%{opacity:0}
 }
 @keyframes fxLaserShoot{
@@ -58,25 +58,35 @@ svg{width:min(98vw,calc(86vh*1.15));height:auto;user-select:none;touch-action:ma
   70%{opacity:1}
   100%{stroke-dashoffset:0;opacity:0}
 }
-@keyframes fxKnightArc{
-  0%{stroke-dashoffset:1200;opacity:0}
-  20%{stroke-dashoffset:0;opacity:.95}
-  78%{stroke-dashoffset:0;opacity:.8}
-  100%{stroke-dashoffset:-1200;opacity:0}
+@keyframes fxKnightLeap{
+  0%{stroke-dashoffset:1400;opacity:0}
+  18%{stroke-dashoffset:0;opacity:1}
+  76%{stroke-dashoffset:0;opacity:.92}
+  100%{stroke-dashoffset:-1400;opacity:0}
 }
 @keyframes fxBlastRing{
   0%{transform:scale(.2);opacity:1}
-  100%{transform:scale(1.85);opacity:0}
+  100%{transform:scale(1.9);opacity:0}
 }
-@keyframes fxShockWave{
-  0%{transform:scale(.15);opacity:.95}
-  65%{opacity:.55}
-  100%{transform:scale(2.85);opacity:0}
+@keyframes fxPawnTap{
+  0%{transform:scale(.45);opacity:.85}
+  60%{transform:scale(1.15);opacity:.55}
+  100%{transform:scale(1.45);opacity:0}
+}
+@keyframes fxQueenWave{
+  0%{transform:scale(.15);opacity:1}
+  55%{opacity:.85}
+  100%{transform:scale(3.6);opacity:0}
+}
+@keyframes fxQueenBurst{
+  0%{transform:scale(.25) rotate(0deg);opacity:1}
+  65%{opacity:.9}
+  100%{transform:scale(1.85) rotate(28deg);opacity:0}
 }
 @keyframes fxNodePulse{
   0%{transform:scale(.2);opacity:0}
-  25%{transform:scale(1.35);opacity:1}
-  100%{transform:scale(1.85);opacity:0}
+  25%{transform:scale(1.4);opacity:1}
+  100%{transform:scale(1.9);opacity:0}
 }
 @keyframes fxPawnSpin{
   0%{transform:translateY(0) rotate(0deg) scale(1)}
@@ -85,14 +95,16 @@ svg{width:min(98vw,calc(86vh*1.15));height:auto;user-select:none;touch-action:ma
   80%{transform:translateY(-10px) rotate(345deg) scale(1.12)}
   100%{transform:translateY(0) rotate(360deg) scale(1)}
 }
-.fx-wrap{pointer-events:none;animation:fxFade 1.45s ease-out forwards}
-.fx-laser-glow{fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1500;animation:fxLaserShoot 1.45s cubic-bezier(.14,.88,.28,1) forwards}
-.fx-laser-core{fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1500;animation:fxLaserCore 1.45s cubic-bezier(.14,.88,.28,1) forwards}
-.fx-knight-arc{fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1200;animation:fxKnightArc 1.45s cubic-bezier(.18,.86,.3,1) forwards}
-.fx-ring{transform-box:fill-box;transform-origin:center;animation:fxBlastRing .95s cubic-bezier(.16,.84,.3,1) forwards}
-.fx-shockwave{transform-box:fill-box;transform-origin:center;animation:fxShockWave 1.35s cubic-bezier(.12,.82,.25,1) forwards}
-.fx-node{transform-box:fill-box;transform-origin:center;animation:fxNodePulse 1.05s ease-out forwards}
-.fx-pawn-spin{transform-box:fill-box;transform-origin:center;animation:fxPawnSpin 1.15s cubic-bezier(.22,.85,.32,1) forwards}
+.fx-wrap{pointer-events:none;animation:fxFade 1.5s ease-out forwards}
+.fx-laser-glow{fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1500;animation:fxLaserShoot 1.5s cubic-bezier(.14,.88,.28,1) forwards}
+.fx-laser-core{fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1500;animation:fxLaserCore 1.5s cubic-bezier(.14,.88,.28,1) forwards}
+.fx-knight-leap{fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1400;animation:fxKnightLeap 1.5s cubic-bezier(.16,.9,.26,1) forwards}
+.fx-ring{transform-box:fill-box;transform-origin:center;animation:fxBlastRing 1s cubic-bezier(.16,.84,.3,1) forwards}
+.fx-pawn-tap{transform-box:fill-box;transform-origin:center;animation:fxPawnTap .75s ease-out forwards}
+.fx-queen-wave{transform-box:fill-box;transform-origin:center;animation:fxQueenWave 1.45s cubic-bezier(.12,.84,.24,1) forwards}
+.fx-queen-burst{transform-box:fill-box;transform-origin:center;animation:fxQueenBurst 1.25s cubic-bezier(.16,.86,.3,1) forwards}
+.fx-node{transform-box:fill-box;transform-origin:center;animation:fxNodePulse 1.1s ease-out forwards}
+.fx-pawn-spin{transform-box:fill-box;transform-origin:center;animation:fxPawnSpin 1.2s cubic-bezier(.22,.85,.32,1) forwards}
 
 .ov{position:fixed;inset:0;background:#000c;display:none;align-items:center;justify-content:center;z-index:9;padding:12px}
 .box{background:var(--pn);border-radius:14px;padding:20px;max-width:480px;width:100%;box-shadow:0 10px 30px #0009}
@@ -841,18 +853,18 @@ function buildKnightCurvePoints(ptsPath){
  const len = Math.hypot(dx, dy) || 1;
  const nx = -dy / len;
  const ny = dx / len;
- const lift = Math.min(115, Math.max(55, len * 0.42));
+ const lift = Math.min(155, Math.max(85, len * 0.62));
  const ctrl1 = [
-  start[0] * 0.75 + midX * 0.25 + nx * (lift * 0.75),
-  start[1] * 0.75 + midY * 0.25 + ny * (lift * 0.75)
+  start[0] * 0.72 + midX * 0.28 + nx * (lift * 0.8),
+  start[1] * 0.72 + midY * 0.28 + ny * (lift * 0.8)
  ];
  const ctrl2 = [
   midX + nx * lift,
   midY + ny * lift
  ];
  const ctrl3 = [
-  midX * 0.25 + end[0] * 0.75 + nx * (lift * 0.75),
-  midY * 0.25 + end[1] * 0.75 + ny * (lift * 0.75)
+  midX * 0.28 + end[0] * 0.72 + nx * (lift * 0.8),
+  midY * 0.28 + end[1] * 0.72 + ny * (lift * 0.8)
  ];
  return [start, ctrl1, ctrl2, ctrl3, end];
 }
@@ -862,7 +874,9 @@ function triggerCaptureFx(a, b, attackerType, attackerOwner, victimType){
  const rawPath = (arrowPath(a, b) || [a, b]).map(idx => geom.cells[idx]?.ctr).filter(Boolean);
  const targetCtr = geom.cells[b]?.ctr || [985, 655];
  const colorHex = PAL[cols[attackerOwner] ?? 0]?.[1] || "#f59e0b";
+ const isPawnVictim = victimType === "p";
  const isHighValueVictim = ["q", "r", "b", "n"].includes(victimType);
+ const isQueenVictim = victimType === "q";
  const isPawnSpin = attackerType === "p" && isHighValueVictim;
  const ptsPath = attackerType === "n" ? buildKnightCurvePoints(rawPath) : rawPath;
 
@@ -876,7 +890,9 @@ function triggerCaptureFx(a, b, attackerType, attackerOwner, victimType){
   colorHex,
   attackerType,
   victimType,
+  isPawnVictim,
   isHighValueVictim,
+  isQueenVictim,
   isPawnSpin
  };
 
@@ -884,7 +900,7 @@ function triggerCaptureFx(a, b, attackerType, attackerOwner, victimType){
   captureFx = null;
   captureFxTimer = null;
   draw();
- }, 1480);
+ }, 1520);
 }
 
 function apply(a,b,promo,quiet){
@@ -901,11 +917,16 @@ function apply(a,b,promo,quiet){
  if(!quiet){
   if(cap){
    triggerCaptureFx(a, b, pt, who, vicPt);
-   if(pt==="p" && ["q","r","b","n"].includes(vicPt)){
-    snd(660,.09,"triangle");
-    setTimeout(()=>snd(880,.16,"sawtooth"),80);
+   if(vicPt==="q"){
+    snd(540,.1,"sawtooth");
+    setTimeout(()=>snd(240,.22,"triangle"),85);
+   }else if(vicPt==="p"){
+    snd(340,.07,"sine");
    }else if(pt==="b"){
     snd(620,.16,"sawtooth");
+   }else if(pt==="n"){
+    snd(580,.12,"triangle");
+    setTimeout(()=>snd(420,.14,"square"),75);
    }else{
     snd(430,.14,"square");
    }
@@ -1106,6 +1127,17 @@ function renderCaptureEffectSvg(fx, rot, pcScale){
  const glow = shade(c, .55);
  let out = `<g class="fx-wrap">`;
 
+ if(fx.isPawnVictim){
+  out += `<circle class="fx-pawn-tap" cx="${tx}" cy="${ty}" r="22" fill="none" stroke="${glow}" stroke-width="5"/>`;
+  out += `<circle class="fx-pawn-tap" cx="${tx}" cy="${ty}" r="12" fill="${c}" fill-opacity=".28"/>`;
+  if(fx.attackerType === "n" && fx.ptsPath && fx.ptsPath.length >= 2){
+   const ptsStr = fx.ptsPath.map(p => p.join(",")).join(" ");
+   out += `<polyline class="fx-knight-leap" points="${ptsStr}" stroke="${glow}" stroke-width="8" stroke-opacity=".7"/>`;
+  }
+  out += `</g>`;
+  return out;
+ }
+
  if(fx.attackerType === "b" && fx.ptsPath && fx.ptsPath.length >= 2){
   const ptsStr = fx.ptsPath.map(p => p.join(",")).join(" ");
   out += `<polyline class="fx-laser-glow" points="${ptsStr}" stroke="${c}" stroke-width="36" stroke-opacity=".35"/>`;
@@ -1118,22 +1150,37 @@ function renderCaptureEffectSvg(fx, rot, pcScale){
   out += `<circle class="fx-ring" cx="${tx}" cy="${ty}" r="46" fill="none" stroke="${glow}" stroke-width="7"/>`;
  }else if(fx.attackerType === "n" && fx.ptsPath && fx.ptsPath.length >= 2){
   const ptsStr = fx.ptsPath.map(p => p.join(",")).join(" ");
-  out += `<polyline class="fx-knight-arc" points="${ptsStr}" stroke="${c}" stroke-width="24" stroke-opacity=".32"/>`;
-  out += `<polyline class="fx-knight-arc" points="${ptsStr}" stroke="${glow}" stroke-width="11" stroke-opacity=".9"/>`;
-  out += `<polyline class="fx-laser-core" points="${ptsStr}" stroke="#ffffff" stroke-width="3.5" stroke-opacity=".85"/>`;
-  out += `<circle class="fx-ring" cx="${tx}" cy="${ty}" r="38" fill="none" stroke="${glow}" stroke-width="8"/>`;
+  const midPt = fx.ptsPath[Math.floor(fx.ptsPath.length / 2)] || [tx, ty];
+  out += `<polyline class="fx-knight-leap" points="${ptsStr}" stroke="${c}" stroke-width="32" stroke-opacity=".34"/>`;
+  out += `<polyline class="fx-knight-leap" points="${ptsStr}" stroke="${glow}" stroke-width="14" stroke-opacity=".95"/>`;
+  out += `<polyline class="fx-laser-core" points="${ptsStr}" stroke="#ffffff" stroke-width="4.5" stroke-opacity=".95"/>`;
+  out += `<circle class="fx-node" cx="${midPt[0]}" cy="${midPt[1]}" r="12" fill="${glow}" stroke="#ffffff" stroke-width="2.5"/>`;
+  out += `<circle class="fx-ring" cx="${tx}" cy="${ty}" r="44" fill="none" stroke="${glow}" stroke-width="9"/>`;
+  out += `<circle class="fx-ring" cx="${tx}" cy="${ty}" r="24" fill="none" stroke="#ffffff" stroke-width="4"/>`;
  }else if(fx.attackerType === "q" || fx.attackerType === "r"){
   out += `<circle class="fx-ring" cx="${tx}" cy="${ty}" r="44" fill="none" stroke="${c}" stroke-width="10"/>`;
   out += `<circle class="fx-ring" cx="${tx}" cy="${ty}" r="28" fill="${glow}" fill-opacity=".35"/>`;
   out += `<line x1="${tx-38}" y1="${ty}" x2="${tx+38}" y2="${ty}" stroke="${glow}" stroke-width="5" stroke-linecap="round"/>`;
   out += `<line x1="${tx}" y1="${ty-38}" x2="${tx}" y2="${ty+38}" stroke="${glow}" stroke-width="5" stroke-linecap="round"/>`;
  }else{
-  out += `<circle class="fx-ring" cx="${tx}" cy="${ty}" r="34" fill="none" stroke="${c}" stroke-width="8"/>`;
+  out += `<circle class="fx-ring" cx="${tx}" cy="${ty}" r="36" fill="none" stroke="${c}" stroke-width="8"/>`;
  }
 
- if(fx.isHighValueVictim){
-  out += `<circle class="fx-shockwave" cx="${tx}" cy="${ty}" r="42" fill="none" stroke="${glow}" stroke-width="7"/>`;
-  out += `<circle class="fx-shockwave" cx="${tx}" cy="${ty}" r="26" fill="none" stroke="#ffffff" stroke-width="3"/>`;
+ if(fx.isQueenVictim){
+  out += `<circle class="fx-queen-wave" cx="${tx}" cy="${ty}" r="48" fill="none" stroke="${glow}" stroke-width="12"/>`;
+  out += `<circle class="fx-queen-wave" cx="${tx}" cy="${ty}" r="30" fill="none" stroke="${c}" stroke-width="16"/>`;
+  out += `<g class="fx-queen-burst" transform="translate(${tx} ${ty})">`;
+  for(let ang=0; ang<360; ang+=45){
+   const rad = ang * Math.PI / 180;
+   const x1 = Math.cos(rad) * 16;
+   const y1 = Math.sin(rad) * 16;
+   const x2 = Math.cos(rad) * 58;
+   const y2 = Math.sin(rad) * 58;
+   out += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${ang%90===0?"#ffffff":glow}" stroke-width="${ang%90===0?"6":"4"}" stroke-linecap="round"/>`;
+  }
+  out += `</g>`;
+ }else if(fx.isHighValueVictim){
+  out += `<circle class="fx-queen-wave" cx="${tx}" cy="${ty}" r="42" fill="none" stroke="${glow}" stroke-width="8"/>`;
  }
 
  if(fx.isPawnSpin){
