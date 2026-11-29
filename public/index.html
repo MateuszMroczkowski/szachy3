@@ -623,7 +623,15 @@ function renderClocks(){
  }
 }
 
+function canCurrentUserMove(){
+ if(activeMode==="monopoly"||pos!==mv.length||isDraw||timeoutStatus||serverGameOver)return false;
+ if(MY_SEAT<0)return false;
+ if(!alive[MY_SEAT])return false;
+ return turn===MY_SEAT;
+}
+
 function emitMoveWithMeta(a,b,promo){
+ if(!canCurrentUserMove())return;
  const snapB=B.map(x=>x?{...x}:null);
  const snapTurn=turn;
  const snapAlive=[...alive];
@@ -727,25 +735,35 @@ const rays=(c,e)=>{const r=[];let x=go(c,e);while(x){r.push(x[0]);x=go(x[0],(x[1
 const dnext=(c,k)=>{
  const vk=geom.cells[c].keys[k],l=geom.vm.get(vk);
  if(!l||l.length<4)return null;
- const sameColorNonAdj=l.filter(o=>o!=c&&geom.col[o]===geom.col[c]&&!geom.cells[c].n.some(n=>n&&n[0]==o));
- if(!sameColorNonAdj.length)return null;
- if(sameColorNonAdj.length===1){
-  const d=sameColorNonAdj[0];
-  return [d,geom.cells[d].keys.indexOf(vk)];
- }
+ const nonAdj=l.filter(o=>o!==c && !geom.cells[c].n.some(n=>n&&n[0]===o));
+ if(!nonAdj.length)return null;
  const vPt=geom.cells[c].pts[k],cCtr=geom.cells[c].ctr;
  const vecIn=[vPt[0]-cCtr[0],vPt[1]-cCtr[1]];
+ const l1=Math.hypot(...vecIn)||1;
  let best=null,bestScore=-Infinity;
- for(const o of sameColorNonAdj){
+ for(const o of nonAdj){
   const oCtr=geom.cells[o].ctr;
   const vecOut=[oCtr[0]-vPt[0],oCtr[1]-vPt[1]];
-  const l1=Math.hypot(...vecIn)||1,l2=Math.hypot(...vecOut)||1;
+  const l2=Math.hypot(...vecOut)||1;
   const cos=(vecIn[0]*vecOut[0]+vecIn[1]*vecOut[1])/(l1*l2);
-  if(cos>bestScore){bestScore=cos;best=o;}
+  const sameBonus=(geom.col[o]===geom.col[c])?0.05:0;
+  if(cos>0.35 && (cos+sameBonus)>bestScore){
+   bestScore=cos+sameBonus;
+   best=o;
+  }
  }
  return best==null?null:[best,geom.cells[best].keys.indexOf(vk)];
 };
-const drays=(c,k)=>{const r=[];let x=dnext(c,k);while(x){r.push(x[0]);x=dnext(x[0],(x[1]+2)%4);}return r;};
+const drays=(c,k)=>{
+ const r=[],seen=new Set([c]);
+ let x=dnext(c,k);
+ while(x && !seen.has(x[0])){
+  seen.add(x[0]);
+  r.push(x[0]);
+  x=dnext(x[0],(x[1]+2)%4);
+ }
+ return r;
+};
 
 function knightPaths(c){
  const res=new Map();
@@ -826,10 +844,23 @@ function legal(c){const p=B[c],o=p.o,out=[];
    const s1=hr[ki+dir],s2=hr[ki+2*dir];if(attacked(s1,o)||attacked(s2,o))continue;out.push(s2);}}
  return out;}
 const hasLegal=o=>B.some((p,c)=>p&&p.o==o&&legal(c).length);
-function advance(){status="";for(let g=0;g<4;g++){turn=(turn+1)%3;if(!alive[turn])continue;if(alive.reduce((x,y)=>x+y,0)<2)return;
- if(hasLegal(turn))return;
- if(inCheck(turn)){B=B.map(x=>x&&x.o==turn?null:x);alive[turn]=0;continue;}
- status="Pat: remis";return;}}
+function advance(){
+ status="";
+ for(let g=0;g<4;g++){
+  turn=(turn+1)%3;
+  if(!alive[turn])continue;
+  if(alive.reduce((x,y)=>x+y,0)<2)return;
+  if(hasLegal(turn))return;
+  if(inCheck(turn)){
+   B=B.map(x=>x&&x.o==turn?null:x);
+   alive[turn]=0;
+   if(alive.reduce((x,y)=>x+y,0)<2)return;
+   continue;
+  }
+  status="Pat: remis";
+  return;
+ }
+}
 
 let ac,mute=false;
 function snd(f,d=.12,t="sine"){if(mute)return;try{ac=ac||new AudioContext();if(ac.state==="suspended")ac.resume();const o=ac.createOscillator(),g=ac.createGain(),n=ac.currentTime;o.type=t;o.frequency.value=f;g.gain.setValueAtTime(.15,n);g.gain.exponentialRampToValueAtTime(.001,n+d);o.connect(g);g.connect(ac.destination);o.start();o.stop(n+d);}catch(e){}}
@@ -960,10 +991,10 @@ function rebuild(n,quiet=true,triggerLatestFx=false){
 }
 
 function pick(i){
- if(activeMode==="monopoly"||pos!==mv.length||isDraw||timeoutStatus||serverGameOver) return;
- const actor = MY_SEAT >= 0 ? MY_SEAT : turn;
+ if(!canCurrentUserMove()) return;
  if(sel!=null&&hl.includes(i)){
   const p=B[sel];
+  if(!p || p.o!==MY_SEAT){sel=null;hl=[];draw();return;}
   let isPromo=false;
   if(p.t=="p"){
    let nh=p.h;const f=go(sel,p.h),f2=f&&go(f[0],(f[1]+2)%4);
@@ -980,7 +1011,7 @@ function pick(i){
   emitMoveWithMeta(sel,i,null);
   sel=null;hl=[];arrows=[];marks.clear();
  }
- else if(turn===actor && alive[actor] && B[i] && B[i].o===actor){sel=i;hl=legal(i);snd(700,.05);}
+ else if(turn===MY_SEAT && alive[MY_SEAT] && B[i] && B[i].o===MY_SEAT){sel=i;hl=legal(i);snd(700,.05);}
  else{sel=null;hl=[];}
  draw();
 }
@@ -1001,7 +1032,7 @@ function tileGridCoord(idx){
 
 function renderMonopolyBoard(){
  const board=$("monoBoard");
- const canAct = MY_SEAT>=0 && !isRollingAnim && !monoState.bankrupt?.[monoState.turn];
+ const canAct = MY_SEAT>=0 && !isRollingAnim && !monoState.bankrupt?.[monoState.turn] && monoState.turn===MY_SEAT;
  const buyIdx = monoState.canBuyTile;
  const buyTile = (buyIdx != null && MONO_TILES[buyIdx]) ? MONO_TILES[buyIdx] : null;
  const canAffordBuy = buyTile ? ((monoState.money?.[monoState.turn] ?? 0) >= buyTile.price) : false;
@@ -1274,7 +1305,7 @@ ${cl.map((c,o)=>`<linearGradient id="pg${o}" x1="0" y1="0" x2=".7" y2="1"><stop 
   turn_.style.color=cl[w>=0?w:turn];
 
   const drawBtn=$("drawBtn");
-  if(MY_SEAT>=0 && !finalStatus && w<0 && !serverGameOver){
+  if(MY_SEAT>=0 && alive[MY_SEAT] && !finalStatus && w<0 && !serverGameOver){
    drawBtn.style.display="inline-block";
    if(drawOfferBy===null){
     drawBtn.classList.remove("on");
@@ -1313,7 +1344,7 @@ ${cl.map((c,o)=>`<linearGradient id="pg${o}" x1="0" y1="0" x2=".7" y2="1"><stop 
 
  undo.disabled=pos==0;redo.disabled=pos>=mv.length;
  $("live").style.display=(!isMono && pos<mv.length)?"inline-block":"none";
- $("colors").style.display=MY_SEAT>=0?"inline-block":"none";
+ $("colors").style.display=(MY_SEAT>=0 && (isMono || alive[MY_SEAT]))?"inline-block":"none";
  $("reset").style.display=IS_HOST?"inline-block":"none";
 
  if(isMono){
@@ -1327,10 +1358,11 @@ ${cl.map((c,o)=>`<linearGradient id="pg${o}" x1="0" y1="0" x2=".7" y2="1"><stop 
    const jailTag=monoState.jailed?.[o]?" 🔒":"";
    const cash=monoState.money?.[o] ?? 1500;
    const ownedCount=(monoState.owners||[]).filter(x=>x===o).length;
+   const canTake=!occ && MY_SEAT<0;
    return `<div class="seat ${o===MY_SEAT?"me":""} ${isCur?"thinking":""} ${isBankrupt?"eliminated":""}">
     <div class="seat-top">
      <span><span class="dot" style="display:inline-block;background:${colHex};margin-right:6px"></span>Pionek ${o+1}: ${occ?occ.name:"<i>Wolne miejsce</i>"}${jailTag}</span>
-     ${!occ?`<button style="min-height:26px;padding:0 8px;font-size:12px" onclick="socket.emit('takeSeat',${o})">Usiądź</button>`:""}
+     ${canTake?`<button style="min-height:26px;padding:0 8px;font-size:12px" onclick="socket.emit('takeSeat',${o})">Usiądź</button>`:""}
     </div>
     <div class="seat-meta">
      <span>${isBankrupt?"Bankrut":`${tileName} (${ownedCount} pól)`}</span>
@@ -1350,10 +1382,11 @@ ${cl.map((c,o)=>`<linearGradient id="pg${o}" x1="0" y1="0" x2=".7" y2="1"><stop 
    const occ=SEATS[o];
    const isThinking=!gameOver && clockState.running && turn===o && alive[o];
    const metaText=isThinking?"Myśli teraz...":alive[o]?"Pozostały czas":(timeoutEliminated[o]?"Czas minął":"Odpadł");
+   const canTake=!occ && MY_SEAT<0 && alive[o] && !gameOver;
    return `<div class="seat ${o===MY_SEAT?"me":""} ${isThinking?"thinking":""} ${!alive[o]?"eliminated":""}">
     <div class="seat-top">
      <span><span class="dot" style="display:inline-block;background:${cl[o]};margin-right:6px"></span>${occ?occ.name:"<i>Wolne miejsce</i>"}</span>
-     ${!occ?`<button style="min-height:26px;padding:0 8px;font-size:12px" onclick="socket.emit('takeSeat',${o})">Usiądź</button>`:""}
+     ${canTake?`<button style="min-height:26px;padding:0 8px;font-size:12px" onclick="socket.emit('takeSeat',${o})">Usiądź</button>`:""}
     </div>
     <div class="seat-meta">
      <span>${metaText}</span>
@@ -1373,7 +1406,7 @@ window.jump=n=>{rebuild(n,true,false);draw();};
 
 const $=id=>document.getElementById(id),s=$("s"),turn_=$("turn"),lab=$("lab"),undo=$("undo"),redo=$("redo");
 const cellAt=(x,y)=>{const t=document.elementFromPoint(x,y);const c=t&&t.closest&&t.closest("[data-i]");return c?+c.dataset.i:null;};
-const over=()=>activeMode==="monopoly"||alive.reduce((x,y)=>x+y,0)<2||!!status||!!timeoutStatus||isDraw||serverGameOver;
+const over=()=>!canCurrentUserMove();
 
 s.addEventListener("contextmenu",e=>e.preventDefault());
 s.addEventListener("pointerdown",e=>{if(e.button==2||arrMode)rs=cellAt(e.clientX,e.clientY);});
@@ -1397,7 +1430,7 @@ $("animToggle").onclick=e=>{
 };
 $("theme").onchange=e=>{theme=e.target.value;draw();};lab.onchange=draw;
 $("mute").onclick=e=>{mute=!mute;e.target.textContent="Dźwięk: "+(mute?"wył.":"wł.");};
-$("drawBtn").onclick=()=>socket.emit("offerDraw");
+$("drawBtn").onclick=()=>{if(MY_SEAT>=0 && alive[MY_SEAT])socket.emit("offerDraw");};
 $("endClose").onclick=()=>{$("endOv").style.display="none";};
 $("endReset").onclick=()=>{$("endOv").style.display="none";socket.emit("resetGame");};
 
@@ -1429,7 +1462,7 @@ function syncRoomModeModal(){
   el.classList.toggle("sel",Number(el.dataset.mins)===curMins);
  });
  const colorBlock=$("roomColorBlock");
- if(MY_SEAT>=0){
+ if(MY_SEAT>=0 && (isMono || alive[MY_SEAT])){
   colorBlock.style.display="block";
   $("roomColorPick").innerHTML=PAL.map((c,i)=>{
    const taken=cols.includes(i)&&cols[MY_SEAT]!==i;
@@ -1471,13 +1504,13 @@ $("roomTimePick").addEventListener("click",e=>{
 });
 $("roomColorPick").addEventListener("click",e=>{
  const b=e.target.closest(".sw");
- if(b && !b.disabled && MY_SEAT>=0){
+ if(b && !b.disabled && MY_SEAT>=0 && (activeMode==="monopoly" || alive[MY_SEAT])){
   socket.emit("changeColor",+b.dataset.i);
  }
 });
 
 $("promoOv").addEventListener("click",e=>{
- const b=e.target.closest(".promo-btn");if(!b||!pendingPromo)return;
+ const b=e.target.closest(".promo-btn");if(!b||!pendingPromo||!canCurrentUserMove())return;
  emitMoveWithMeta(pendingPromo[0],pendingPromo[1],b.dataset.p);
  pendingPromo=null;sel=null;hl=[];arrows=[];marks.clear();
  $("promoOv").style.display="none";draw();
@@ -1544,6 +1577,7 @@ renderLobbyPick();
 $("colors").onclick=openPick;
 function openPick(){
  if(MY_SEAT<0)return;
+ if(activeMode!=="monopoly" && !alive[MY_SEAT])return;
  const p=$("pick");
  p.innerHTML=`<div class="row"><b>Twój kolor</b>${PAL.map((c,i)=>{
   const taken=cols.includes(i)&&cols[MY_SEAT]!==i;
@@ -1553,7 +1587,7 @@ function openPick(){
 }
 $("pick").addEventListener("click",e=>{
  const b=e.target.closest(".sw");
- if(b&&!b.disabled) socket.emit("changeColor",+b.dataset.i);
+ if(b&&!b.disabled && MY_SEAT>=0 && (activeMode==="monopoly" || alive[MY_SEAT])) socket.emit("changeColor",+b.dataset.i);
 });
 $("go").onclick=()=>{$("ov").style.display="none";draw();};
 
@@ -1693,6 +1727,9 @@ function syncState(st,initial=false){
    rebuild(mv.length, true, false);
   } else {
    rebuild(pos, true, false);
+  }
+  if(typeof st.turn === "number" && alive[st.turn]){
+   turn = st.turn;
   }
  }
  if($("ov").style.display==="flex") openPick();
