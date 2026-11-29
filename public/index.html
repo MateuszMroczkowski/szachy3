@@ -672,36 +672,47 @@ function buildBackRow(count, sideIdx, rowCells){
  if(row[kingIdx]==="p") row[kingIdx]="k";
  if(row[queenIdx]==="p") row[queenIdx]="q";
 
- const freeSlots=[];
- for(let i=0;i<count;i++){
-  if(row[i]==="p") freeSlots.push(i);
- }
+ const getFree=()=>Array.from({length:count},(_,i)=>i).filter(i=>row[i]==="p");
 
- const pickDistinctPair=(slots, firstColor=null)=>{
-  let a=null, b=null;
-  if(firstColor!=null){
-   a = slots.find(i=>cellCol(i)===firstColor) ?? null;
+ const placeSymPair=(piece, preferredLeftColor=null)=>{
+  const free=getFree();
+  if(!free.length)return;
+  if(free.length===1){
+   row[free[0]]=piece;
+   return;
   }
-  if(a==null) a = slots[0] ?? null;
-  if(a==null) return [];
-  const colA=cellCol(a);
-  b = slots.find(i=>i!==a && cellCol(i)!==colA) ?? slots.find(i=>i!==a) ?? null;
-  return b!=null ? [a, b] : [a];
+  let leftIdx=null;
+  if(preferredLeftColor!=null){
+   leftIdx=free.find(i=>cellCol(i)===preferredLeftColor) ?? null;
+  }
+  if(leftIdx==null) leftIdx=free[0];
+  const leftCol=cellCol(leftIdx);
+
+  const rightCandidates=[...free].reverse();
+  let rightIdx=rightCandidates.find(i=>i!==leftIdx && cellCol(i)!==leftCol)
+   ?? rightCandidates.find(i=>i!==leftIdx)
+   ?? null;
+
+  row[leftIdx]=piece;
+  if(rightIdx!=null && rightIdx!==leftIdx){
+   row[rightIdx]=piece;
+  }
  };
 
- const bishopPair = pickDistinctPair(freeSlots, sideIdx===0 ? 0 : 1);
- const remAfterB = freeSlots.filter(i=>!bishopPair.includes(i));
- const knightPair = pickDistinctPair(remAfterB, bishopPair.length ? cellCol(bishopPair[0]) : null);
-
+ placeSymPair("b", sideIdx===0 ? 0 : 1);
  if(activeMode==="big"){
-  const remAfterN = remAfterB.filter(i=>!knightPair.includes(i));
-  const extraBishops = pickDistinctPair(remAfterN, bishopPair.length ? cellCol(bishopPair[1]) : null);
-  bishopPair.forEach(i=>{row[i]="b";});
-  extraBishops.forEach(i=>{row[i]="b";});
-  knightPair.forEach(i=>{row[i]="n";});
- }else{
-  bishopPair.forEach(i=>{row[i]="b";});
-  knightPair.forEach(i=>{row[i]="n";});
+  const firstBishopCol = cellCol(row.indexOf("b"));
+  placeSymPair("b", firstBishopCol===0 ? 1 : 0);
+ }
+
+ const remForKnights=getFree();
+ while(remForKnights.length){
+  const l=remForKnights.shift();
+  row[l]="n";
+  if(remForKnights.length){
+   const r=remForKnights.pop();
+   if(r!==l) row[r]="n";
+  }
  }
 
  return row;
