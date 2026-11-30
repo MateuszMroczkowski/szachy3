@@ -1,111 +1,85 @@
-const express = require("express");
-const http = require("http");
-const { Server } = require("socket.io");
 const path = require("path");
+const http = require("http");
+const express = require("express");
+const { Server } = require("socket.io");
 
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server);
 
+const PORT = process.env.PORT || 3000;
+const ALLOWED_MINUTES = [30, 60, 120, 180];
+const DEFAULT_MINUTES = 120;
+
 app.use(express.static(path.join(__dirname, "public")));
 
 const rooms = new Map();
-const PAL_COUNT = 15;
-const VALID_MODES = new Set(["classic", "big", "monopoly"]);
-const ALLOWED_TOTAL_MINUTES = new Set([30, 60, 120, 180]);
-const DEFAULT_TOTAL_MINUTES = 120;
+const socketMeta = new Map(); // socket.id -> { name, roomCode }
 
-const MONO_DEFS = [
-  { name: "START", type: "corner", price: 0, rent: 0, group: null },
-  { name: "Brązowa I", type: "street", price: 60, rent: 6, group: "brown" },
-  { name: "Kasa Społ.", type: "chest", price: 0, rent: 0, group: null },
-  { name: "Brązowa II", type: "street", price: 60, rent: 10, group: "brown" },
-  { name: "Podatek", type: "tax", price: 0, rent: 200, group: null },
-  { name: "Kolej Pn.", type: "rail", price: 200, rent: 25, group: "rail" },
-  { name: "Jasnonieb. I", type: "street", price: 100, rent: 12, group: "lblue" },
-  { name: "Szansa", type: "chance", price: 0, rent: 0, group: null },
-  { name: "Jasnonieb. II", type: "street", price: 100, rent: 12, group: "lblue" },
-  { name: "Jasnonieb. III", type: "street", price: 120, rent: 16, group: "lblue" },
-  { name: "WIĘZIENIE", type: "corner", price: 0, rent: 0, group: null },
-  { name: "Różowa I", type: "street", price: 140, rent: 20, group: "pink" },
-  { name: "Elektrownia", type: "util", price: 150, rent: 0, group: "util" },
-  { name: "Różowa II", type: "street", price: 140, rent: 20, group: "pink" },
-  { name: "Różowa III", type: "street", price: 160, rent: 24, group: "pink" },
-  { name: "Kolej Wsch.", type: "rail", price: 200, rent: 25, group: "rail" },
-  { name: "Pomarańcz. I", type: "street", price: 180, rent: 28, group: "orange" },
-  { name: "Kasa Społ.", type: "chest", price: 0, rent: 0, group: null },
-  { name: "Pomarańcz. II", type: "street", price: 180, rent: 28, group: "orange" },
-  { name: "Pomarańcz. III", type: "street", price: 200, rent: 32, group: "orange" },
-  { name: "PARKING", type: "corner", price: 0, rent: 0, group: null },
-  { name: "Czerwona I", type: "street", price: 220, rent: 36, group: "red" },
-  { name: "Szansa", type: "chance", price: 0, rent: 0, group: null },
-  { name: "Czerwona II", type: "street", price: 220, rent: 36, group: "red" },
-  { name: "Czerwona III", type: "street", price: 240, rent: 40, group: "red" },
-  { name: "Kolej Pd.", type: "rail", price: 200, rent: 25, group: "rail" },
-  { name: "Żółta I", type: "street", price: 260, rent: 44, group: "yellow" },
-  { name: "Żółta II", type: "street", price: 260, rent: 44, group: "yellow" },
-  { name: "Wodociągi", type: "util", price: 150, rent: 0, group: "util" },
-  { name: "Żółta III", type: "street", price: 280, rent: 48, group: "yellow" },
-  { name: "DO WIĘZIENIA", type: "corner", price: 0, rent: 0, group: null },
-  { name: "Zielona I", type: "street", price: 300, rent: 52, group: "green" },
-  { name: "Zielona II", type: "street", price: 300, rent: 52, group: "green" },
-  { name: "Kasa Społ.", type: "chest", price: 0, rent: 0, group: null },
-  { name: "Zielona III", type: "street", price: 320, rent: 56, group: "green" },
-  { name: "Kolej Zach.", type: "rail", price: 200, rent: 25, group: "rail" },
-  { name: "Szansa", type: "chance", price: 0, rent: 0, group: null },
-  { name: "Granatowa I", type: "street", price: 350, rent: 70, group: "dblue" },
-  { name: "Podatek bog.", type: "tax", price: 0, rent: 100, group: null },
-  { name: "Granatowa II", type: "street", price: 400, rent: 100, group: "dblue" }
-];
+function randomCode(len = 5) {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let out = "";
+  for (let i = 0; i < len; i++) {
+    out += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return out;
+}
 
-const GROUP_TILES = {
-  brown: [1, 3],
-  lblue: [6, 8, 9],
-  pink: [11, 13, 14],
-  orange: [16, 18, 19],
-  red: [21, 23, 24],
-  yellow: [26, 27, 29],
-  green: [31, 32, 34],
-  dblue: [37, 39],
-  rail: [5, 15, 25, 35],
-  util: [12, 28]
-};
+function generateUniqueRoomCode() {
+  let code = randomCode(5);
+  while (rooms.has(code)) {
+    code = randomCode(5);
+  }
+  return code;
+}
 
 function normalizeMode(mode) {
-  return VALID_MODES.has(mode) ? mode : "classic";
+  if (mode === "monopoly") return "monopoly";
+  if (mode === "big") return "big";
+  return "classic";
 }
 
-function normalizeTotalMinutes(mins) {
+function normalizeMinutes(mins) {
   const n = Number(mins);
-  return ALLOWED_TOTAL_MINUTES.has(n) ? n : DEFAULT_TOTAL_MINUTES;
+  return ALLOWED_MINUTES.includes(n) ? n : DEFAULT_MINUTES;
 }
 
-function genCode() {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  let code = "";
-  for (let i = 0; i < 5; i++) code += chars[Math.floor(Math.random() * chars.length)];
-  return rooms.has(code) ? genCode() : code;
+function normalizeMonopolyPlayers(cnt) {
+  const n = Number(cnt);
+  return [2, 3, 4].includes(n) ? n : 4;
 }
 
-function createClockState(now = Date.now(), totalMinutes = DEFAULT_TOTAL_MINUTES, started = false) {
-  const mins = normalizeTotalMinutes(totalMinutes);
+function makeSpecialPerm() {
+  const a = [0, 1, 2];
+  for (let i = 2; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function makeInitialCols() {
+  return [0, 1, 2, 4];
+}
+
+function createClockState(totalMinutes) {
+  const mins = normalizeMinutes(totalMinutes);
   const perPlayerMs = Math.floor((mins * 60 * 1000) / 3);
   return {
-    gameStartAt: now,
-    gameElapsedMs: 0,
     totalMinutes: mins,
     perPlayerMs,
     remainingMs: [perPlayerMs, perPlayerMs, perPlayerMs],
+    gameElapsedMs: 0,
     activeTurn: 0,
-    lastTickAt: now,
-    running: !!started
+    running: false,
+    lastTickAt: Date.now()
   };
 }
 
 function createMonopolyState(playerCount = 4) {
-  const cnt = Math.max(2, Math.min(4, Number(playerCount) || 4));
+  const pCount = normalizeMonopolyPlayers(playerCount);
   return {
-    playerCount: cnt,
+    playerCount: pCount,
     positions: [0, 0, 0, 0],
     money: [1500, 1500, 1500, 1500],
     jailed: [false, false, false, false],
@@ -120,606 +94,641 @@ function createMonopolyState(playerCount = 4) {
   };
 }
 
-function seatCountForMode(mode, room) {
-  if (mode === "monopoly") {
-    return room.monopoly?.playerCount || 4;
-  }
-  return 3;
-}
-
-function hasFullLobby(room) {
-  const maxSeats = seatCountForMode(normalizeMode(room.mode), room);
-  const activeSeats = room.seats.slice(0, maxSeats).filter(Boolean).length;
-  return activeSeats >= maxSeats;
-}
-
-function maybeAutoStartClock(room, now = Date.now()) {
-  if (normalizeMode(room.mode) === "monopoly") {
-    if (room.clock) room.clock.running = false;
+function flushClock(room, now = Date.now()) {
+  if (!room || room.mode === "monopoly" || !room.clock) return;
+  const clk = room.clock;
+  if (!clk.running || room.gameOver || room.isDraw) {
+    clk.lastTickAt = now;
     return;
   }
-  if (!room.clock) {
-    room.clock = createClockState(now, room.totalMinutes || DEFAULT_TOTAL_MINUTES, false);
-  }
-  if (!room.isDraw && !room.gameOver && !room.clock.running && hasFullLobby(room)) {
-    room.clock.running = true;
-    room.clock.lastTickAt = now;
-  }
-}
-
-function syncClocks(room, now = Date.now(), isGameOver = false) {
-  if (!room.clock) {
-    room.clock = createClockState(now, room.totalMinutes || DEFAULT_TOTAL_MINUTES, false);
-  }
-  const clk = room.clock;
-  if (!Array.isArray(clk.remainingMs)) {
-    const base = clk.perPlayerMs || Math.floor((DEFAULT_TOTAL_MINUTES * 60 * 1000) / 3);
-    clk.remainingMs = [base, base, base];
-  }
-  if (clk.running && typeof clk.lastTickAt === "number" && normalizeMode(room.mode) !== "monopoly") {
-    const delta = Math.max(0, now - clk.lastTickAt);
-    clk.gameElapsedMs += delta;
-    if (
-      typeof clk.activeTurn === "number" &&
-      clk.activeTurn >= 0 &&
-      clk.activeTurn <= 2
-    ) {
-      clk.remainingMs[clk.activeTurn] = Math.max(0, (clk.remainingMs[clk.activeTurn] || 0) - delta);
-    }
-  }
+  const elapsed = Math.max(0, now - (clk.lastTickAt || now));
   clk.lastTickAt = now;
-  if (isGameOver) {
-    clk.running = false;
-    room.gameOver = true;
-  }
-}
+  if (elapsed === 0) return;
 
-function getClockSnapshot(room, now = Date.now()) {
-  if (!room.clock) {
-    room.clock = createClockState(now, room.totalMinutes || DEFAULT_TOTAL_MINUTES, false);
-  }
-  const clk = room.clock;
-  const base = clk.perPlayerMs || Math.floor((DEFAULT_TOTAL_MINUTES * 60 * 1000) / 3);
-  const remBase = Array.isArray(clk.remainingMs) ? clk.remainingMs : [base, base, base];
-  const extra = clk.running && typeof clk.lastTickAt === "number" && normalizeMode(room.mode) !== "monopoly"
-    ? Math.max(0, now - clk.lastTickAt)
-    : 0;
+  clk.gameElapsedMs += elapsed;
+  const t = typeof room.turn === "number" ? room.turn : 0;
+  const curRem = clk.remainingMs[t] ?? 0;
+  const nextRem = Math.max(0, curRem - elapsed);
+  clk.remainingMs[t] = nextRem;
 
-  const remainingMs = [0, 1, 2].map(idx => {
-    const cur = remBase[idx] ?? base;
-    return clk.activeTurn === idx && clk.running ? Math.max(0, cur - extra) : Math.max(0, cur);
-  });
-
-  return {
-    gameElapsedMs: (clk.gameElapsedMs || 0) + extra,
-    totalMinutes: clk.totalMinutes || DEFAULT_TOTAL_MINUTES,
-    perPlayerMs: base,
-    remainingMs,
-    activeTurn: clk.activeTurn,
-    running: !!(clk.running && normalizeMode(room.mode) !== "monopoly"),
-    syncedAt: now
-  };
-}
-
-function getRoomState(room, now = Date.now()) {
-  const mode = normalizeMode(room.mode);
-  if (!room.monopoly) {
-    room.monopoly = createMonopolyState(4);
-  }
-  const m = room.monopoly;
-  return {
-    code: room.code,
-    mode,
-    totalMinutes: normalizeTotalMinutes(room.totalMinutes),
-    hostId: room.hostId,
-    seats: room.seats.map(s => (s ? { id: s.id, name: s.name } : null)),
-    cols: room.cols,
-    mv: room.mv,
-    monopoly: {
-      playerCount: m.playerCount,
-      positions: [...m.positions],
-      money: [...m.money],
-      jailed: [...m.jailed],
-      bankrupt: [...m.bankrupt],
-      owners: [...m.owners],
-      turn: m.turn,
-      hasRolled: !!m.hasRolled,
-      canBuyTile: m.canBuyTile,
-      dice: [...m.dice],
-      rollSeq: m.rollSeq || 0,
-      lastEvent: m.lastEvent || ""
-    },
-    drawOfferBy: room.drawOfferBy,
-    isDraw: room.isDraw,
-    gameOver: !!room.gameOver,
-    clock: getClockSnapshot(room, now)
-  };
-}
-
-function nextActiveMonopolyTurn(mono, fromSeat) {
-  const cnt = mono.playerCount;
-  for (let step = 1; step <= cnt; step++) {
-    const cand = (fromSeat + step) % cnt;
-    if (!mono.bankrupt[cand]) return cand;
-  }
-  return fromSeat;
-}
-
-function countActiveMonopolyPlayers(mono) {
-  let c = 0;
-  for (let i = 0; i < mono.playerCount; i++) {
-    if (!mono.bankrupt[i]) c++;
-  }
-  return c;
-}
-
-function computeRent(mono, tileIdx, diceSum, playerIdx) {
-  const tile = MONO_DEFS[tileIdx];
-  const owner = mono.owners[tileIdx];
-  if (owner == null || owner === playerIdx || mono.bankrupt[owner]) return 0;
-  if (tile.type === "rail") {
-    const ownedRails = GROUP_TILES.rail.filter(i => mono.owners[i] === owner).length;
-    return 25 * Math.pow(2, Math.max(0, ownedRails - 1));
-  }
-  if (tile.type === "util") {
-    const ownedUtils = GROUP_TILES.util.filter(i => mono.owners[i] === owner).length;
-    return diceSum * (ownedUtils >= 2 ? 10 : 4);
-  }
-  if (tile.type === "street" && tile.group && GROUP_TILES[tile.group]) {
-    const grp = GROUP_TILES[tile.group];
-    const fullSet = grp.every(i => mono.owners[i] === owner);
-    return fullSet ? tile.rent * 2 : tile.rent;
-  }
-  return tile.rent || 0;
-}
-
-function applyCharge(mono, playerIdx, amount, creditorIdx = null) {
-  const due = Math.max(0, Math.floor(amount));
-  if (due <= 0) return;
-  const curMoney = mono.money[playerIdx] || 0;
-  if (curMoney >= due) {
-    mono.money[playerIdx] = curMoney - due;
-    if (creditorIdx != null && creditorIdx !== playerIdx && !mono.bankrupt[creditorIdx]) {
-      mono.money[creditorIdx] = (mono.money[creditorIdx] || 0) + due;
-    }
-  } else {
-    if (creditorIdx != null && creditorIdx !== playerIdx && !mono.bankrupt[creditorIdx]) {
-      mono.money[creditorIdx] = (mono.money[creditorIdx] || 0) + curMoney;
-    }
-    mono.money[playerIdx] = 0;
-    mono.bankrupt[playerIdx] = true;
-    for (let i = 0; i < mono.owners.length; i++) {
-      if (mono.owners[i] === playerIdx) {
-        mono.owners[i] = creditorIdx != null && !mono.bankrupt[creditorIdx] ? creditorIdx : null;
-      }
-    }
-  }
-}
-
-function makeInitialSeats() {
-  return [null, null, null, null];
-}
-
-function makeInitialCols() {
-  return [0, 1, 2, 4];
-}
-
-io.on("connection", socket => {
-  let currentRoom = null;
-
-  socket.on("joinRoom", ({ roomCode, name, preferredSeat, preferredColor, gameMode, totalMinutes, monopolyPlayers }, cb) => {
-    const cleanName = (name || "Gracz").trim().slice(0, 18) || "Gracz";
-    socket.data.name = cleanName;
-    let code = (roomCode || "").trim().toUpperCase();
-    let room;
-    const now = Date.now();
-
-    if (!code) {
-      code = genCode();
-      const mins = normalizeTotalMinutes(totalMinutes);
-      const mode = normalizeMode(gameMode);
-      room = {
-        code,
-        mode,
-        totalMinutes: mins,
-        hostId: socket.id,
-        seats: makeInitialSeats(),
-        cols: makeInitialCols(),
-        mv: [],
-        monopoly: createMonopolyState(monopolyPlayers || 4),
-        drawOfferBy: null,
-        isDraw: false,
-        gameOver: false,
-        clock: createClockState(now, mins, false)
-      };
-      rooms.set(code, room);
+  if (nextRem <= 0) {
+    room.eliminated[t] = true;
+    const aliveSeats = [0, 1, 2].filter((o) => !room.eliminated[o]);
+    if (aliveSeats.length <= 1) {
+      room.gameOver = true;
+      clk.running = false;
     } else {
-      room = rooms.get(code);
-      if (!room) return cb({ error: "Nie znaleziono pokoju o takim kodzie." });
-      if (!Array.isArray(room.seats) || room.seats.length < 4) {
-        room.seats = [...room.seats, null].slice(0, 4);
-      }
-      if (!Array.isArray(room.cols) || room.cols.length < 4) {
-        room.cols = [room.cols[0] ?? 0, room.cols[1] ?? 1, room.cols[2] ?? 2, 4];
-      }
-      if (!room.monopoly) {
-        room.monopoly = createMonopolyState(monopolyPlayers || 4);
-      }
-      syncClocks(room, now, !!(room.isDraw || room.gameOver));
-    }
-
-    currentRoom = room;
-    socket.join(code);
-
-    const maxSeats = seatCountForMode(normalizeMode(room.mode), room);
-    let seat = -1;
-    if (preferredSeat >= 0 && preferredSeat < maxSeats && !room.seats[preferredSeat]) {
-      seat = preferredSeat;
-    } else {
-      for (let i = 0; i < maxSeats; i++) {
-        if (!room.seats[i]) {
-          seat = i;
+      let idx = (t + 1) % 3;
+      for (let step = 0; step < 3; step++) {
+        if (!room.eliminated[idx]) {
+          room.turn = idx;
           break;
         }
+        idx = (idx + 1) % 3;
       }
     }
+  }
+}
 
-    if (seat !== -1) {
-      room.seats[seat] = { id: socket.id, name: cleanName };
-      if (
-        typeof preferredColor === "number" &&
-        preferredColor >= 0 &&
-        preferredColor < PAL_COUNT &&
-        !room.cols.includes(preferredColor)
-      ) {
-        room.cols[seat] = preferredColor;
+function createRoom(code, hostSocketId, opts = {}) {
+  const mode = normalizeMode(opts.gameMode);
+  const totalMinutes = normalizeMinutes(opts.totalMinutes);
+  const monopolyPlayers = normalizeMonopolyPlayers(opts.monopolyPlayers);
+  return {
+    code,
+    hostId: hostSocketId,
+    mode,
+    seats: [null, null, null, null],
+    cols: makeInitialCols(),
+    mv: [],
+    sp: makeSpecialPerm(),
+    turn: 0,
+    eliminated: [false, false, false],
+    drawOfferBy: null,
+    isDraw: false,
+    gameOver: false,
+    clock: createClockState(totalMinutes),
+    monopoly: createMonopolyState(monopolyPlayers)
+  };
+}
+
+function serializeRoom(room, now = Date.now()) {
+  flushClock(room, now);
+  return {
+    code: room.code,
+    hostId: room.hostId,
+    mode: room.mode,
+    seats: room.seats.map((s) => (s ? { id: s.id, name: s.name } : null)),
+    cols: room.cols.slice(),
+    mv: room.mv,
+    sp: Array.isArray(room.sp) ? room.sp.slice() : makeSpecialPerm(),
+    turn: room.turn,
+    eliminated: room.eliminated.slice(),
+    drawOfferBy: room.drawOfferBy,
+    isDraw: room.isDraw,
+    gameOver: room.gameOver,
+    totalMinutes: room.clock.totalMinutes,
+    clock: {
+      totalMinutes: room.clock.totalMinutes,
+      perPlayerMs: room.clock.perPlayerMs,
+      remainingMs: room.clock.remainingMs.slice(),
+      gameElapsedMs: room.clock.gameElapsedMs,
+      activeTurn: room.turn,
+      running: room.clock.running
+    },
+    monopoly: {
+      playerCount: room.monopoly.playerCount,
+      positions: room.monopoly.positions.slice(),
+      money: room.monopoly.money.slice(),
+      jailed: room.monopoly.jailed.slice(),
+      bankrupt: room.monopoly.bankrupt.slice(),
+      owners: room.monopoly.owners.slice(),
+      turn: room.monopoly.turn,
+      hasRolled: room.monopoly.hasRolled,
+      canBuyTile: room.monopoly.canBuyTile,
+      dice: room.monopoly.dice.slice(),
+      rollSeq: room.monopoly.rollSeq,
+      lastEvent: room.monopoly.lastEvent
+    }
+  };
+}
+
+function broadcastRoom(room) {
+  if (!room) return;
+  io.to(room.code).emit("roomUpdate", serializeRoom(room));
+}
+
+function getSeatLimit(room) {
+  return room.mode === "monopoly" ? room.monopoly.playerCount : 3;
+}
+
+function findSocketSeat(room, socketId) {
+  return room.seats.findIndex((s) => s && s.id === socketId);
+}
+
+function assignFreeColor(room, preferredColor) {
+  if (
+    typeof preferredColor === "number" &&
+    preferredColor >= 0 &&
+    preferredColor < 15 &&
+    !room.cols.includes(preferredColor)
+  ) {
+    return preferredColor;
+  }
+  for (let i = 0; i < 15; i++) {
+    if (!room.cols.includes(i)) return i;
+  }
+  return 0;
+}
+
+function assignSeat(room, socketId, name, preferredSeat = -1, preferredColor = null) {
+  const existing = findSocketSeat(room, socketId);
+  if (existing >= 0) {
+    room.seats[existing].name = name;
+    return existing;
+  }
+  const limit = getSeatLimit(room);
+  if (preferredSeat >= 0 && preferredSeat < limit && !room.seats[preferredSeat]) {
+    room.seats[preferredSeat] = { id: socketId, name };
+    if (typeof preferredColor === "number") {
+      room.cols[preferredSeat] = assignFreeColor(room, preferredColor);
+    }
+    return preferredSeat;
+  }
+  for (let i = 0; i < limit; i++) {
+    if (!room.seats[i]) {
+      room.seats[i] = { id: socketId, name };
+      if (typeof preferredColor === "number") {
+        room.cols[i] = assignFreeColor(room, preferredColor);
       }
+      return i;
     }
+  }
+  return -1;
+}
 
-    maybeAutoStartClock(room, now);
-    const snap = getRoomState(room, now);
-    cb({ ok: true, seat, state: snap });
-    io.to(code).emit("roomUpdate", snap);
-  });
+function resetChessMatch(room, totalMinutes = null) {
+  const mins = normalizeMinutes(totalMinutes ?? room.clock.totalMinutes);
+  room.mv = [];
+  room.sp = makeSpecialPerm();
+  room.turn = 0;
+  room.eliminated = [false, false, false];
+  room.drawOfferBy = null;
+  room.isDraw = false;
+  room.gameOver = false;
+  room.clock = createClockState(mins);
+}
 
-  socket.on("takeSeat", seatIdx => {
-    if (!currentRoom) return;
-    const maxSeats = seatCountForMode(normalizeMode(currentRoom.mode), currentRoom);
-    if (typeof seatIdx !== "number" || seatIdx < 0 || seatIdx >= maxSeats) return;
-    if (currentRoom.seats[seatIdx]) return;
-    const now = Date.now();
-    syncClocks(currentRoom, now, !!(currentRoom.isDraw || currentRoom.gameOver));
-    const old = currentRoom.seats.findIndex(s => s && s.id === socket.id);
-    const oldName = old !== -1 ? currentRoom.seats[old]?.name : null;
-    if (old !== -1) currentRoom.seats[old] = null;
-    currentRoom.seats[seatIdx] = { id: socket.id, name: socket.data.name || oldName || "Gracz" };
-    maybeAutoStartClock(currentRoom, now);
-    io.to(currentRoom.code).emit("roomUpdate", getRoomState(currentRoom, now));
-  });
+function resetMonopolyMatch(room, playerCount = null) {
+  const pCount = normalizeMonopolyPlayers(playerCount ?? room.monopoly.playerCount);
+  room.monopoly = createMonopolyState(pCount);
+  room.sp = makeSpecialPerm();
+  room.drawOfferBy = null;
+  room.isDraw = false;
+  room.gameOver = false;
+}
 
-  socket.on("setName", name => {
-    socket.data.name = (name || "Gracz").trim().slice(0, 18) || "Gracz";
-    if (!currentRoom) return;
-    const seat = currentRoom.seats.findIndex(s => s && s.id === socket.id);
-    if (seat !== -1) {
-      currentRoom.seats[seat].name = socket.data.name;
-      const now = Date.now();
-      syncClocks(currentRoom, now, !!(currentRoom.isDraw || currentRoom.gameOver));
-      io.to(currentRoom.code).emit("roomUpdate", getRoomState(currentRoom, now));
-    }
-  });
+function getCurrentRoomAndSeat(socket) {
+  const meta = socketMeta.get(socket.id);
+  if (!meta || !meta.roomCode) return null;
+  const room = rooms.get(meta.roomCode);
+  if (!room) return null;
+  const seat = findSocketSeat(room, socket.id);
+  return { room, seat, meta };
+}
 
-  socket.on("changeColor", colIdx => {
-    if (!currentRoom || typeof colIdx !== "number" || colIdx < 0 || colIdx >= PAL_COUNT) return;
-    const seat = currentRoom.seats.findIndex(s => s && s.id === socket.id);
-    if (seat === -1) return;
-    if (currentRoom.cols.includes(colIdx)) return;
-    currentRoom.cols[seat] = colIdx;
-    const now = Date.now();
-    syncClocks(currentRoom, now, !!(currentRoom.isDraw || currentRoom.gameOver));
-    io.to(currentRoom.code).emit("roomUpdate", getRoomState(currentRoom, now));
-  });
-
-  socket.on("changeTime", nextMinutes => {
-    if (!currentRoom) return;
-    const mins = normalizeTotalMinutes(nextMinutes);
-    const now = Date.now();
-    const wasRunning = !!(currentRoom.clock && currentRoom.clock.running);
-    currentRoom.totalMinutes = mins;
-    currentRoom.drawOfferBy = null;
-    currentRoom.isDraw = false;
-    currentRoom.gameOver = false;
-    const isChess = normalizeMode(currentRoom.mode) !== "monopoly";
-    currentRoom.clock = createClockState(now, mins, isChess && (wasRunning || hasFullLobby(currentRoom)));
-    io.to(currentRoom.code).emit("roomUpdate", getRoomState(currentRoom, now));
-  });
-
-  socket.on("changeMode", (nextMode, extraOpts = {}) => {
-    if (!currentRoom) return;
-    const mode = normalizeMode(nextMode);
-    const now = Date.now();
-    const prevMode = normalizeMode(currentRoom.mode);
-    currentRoom.mode = mode;
-    currentRoom.mv = [];
-    currentRoom.drawOfferBy = null;
-    currentRoom.isDraw = false;
-    currentRoom.gameOver = false;
-    const pCount = extraOpts && extraOpts.monopolyPlayers
-      ? Math.max(2, Math.min(4, Number(extraOpts.monopolyPlayers) || 4))
-      : (currentRoom.monopoly?.playerCount || 4);
-    currentRoom.monopoly = createMonopolyState(pCount);
-
-    if (mode === "monopoly") {
-      currentRoom.clock = createClockState(now, currentRoom.totalMinutes || DEFAULT_TOTAL_MINUTES, false);
-    } else {
-      const shouldRun = hasFullLobby(currentRoom);
-      currentRoom.clock = createClockState(now, currentRoom.totalMinutes || DEFAULT_TOTAL_MINUTES, shouldRun);
-    }
-    if (prevMode !== mode || extraOpts.monopolyPlayers) {
-      io.to(currentRoom.code).emit("roomUpdate", getRoomState(currentRoom, now));
-    }
-  });
-
-  socket.on("setMonopolyPlayers", count => {
-    if (!currentRoom || normalizeMode(currentRoom.mode) !== "monopoly") return;
-    const cnt = Math.max(2, Math.min(4, Number(count) || 4));
-    const now = Date.now();
-    currentRoom.monopoly = createMonopolyState(cnt);
-    io.to(currentRoom.code).emit("roomUpdate", getRoomState(currentRoom, now));
-  });
-
-  socket.on("monopolyRoll", () => {
-    if (!currentRoom || normalizeMode(currentRoom.mode) !== "monopoly") return;
-    const seat = currentRoom.seats.findIndex(s => s && s.id === socket.id);
-    if (seat === -1) return;
-    if (!currentRoom.monopoly) currentRoom.monopoly = createMonopolyState(4);
-    const mono = currentRoom.monopoly;
-    if (countActiveMonopolyPlayers(mono) <= 1) return;
-    if (mono.bankrupt[mono.turn]) {
-      mono.turn = nextActiveMonopolyTurn(mono, mono.turn);
-    }
-    if (mono.hasRolled || mono.canBuyTile != null) return;
-
-    const activePlayer = mono.turn;
-    const d1 = Math.floor(Math.random() * 6) + 1;
-    const d2 = Math.floor(Math.random() * 6) + 1;
-    const sum = d1 + d2;
-    const isDouble = d1 === d2;
-
-    mono.dice = [d1, d2];
-    mono.rollSeq = (mono.rollSeq || 0) + 1;
-    mono.canBuyTile = null;
-
-    if (mono.jailed[activePlayer]) {
-      if (isDouble) {
-        mono.jailed[activePlayer] = false;
-        const startP = mono.positions[activePlayer] || 0;
-        const nextP = (startP + sum) % 40;
-        if (startP + sum >= 40) mono.money[activePlayer] = (mono.money[activePlayer] || 0) + 200;
-        mono.positions[activePlayer] = nextP;
-        const tile = MONO_DEFS[nextP];
-        if (tile.type === "tax") {
-          applyCharge(mono, activePlayer, tile.rent, null);
-          mono.lastEvent = `Pionek ${activePlayer + 1} wyszedł dubletem (${d1}+${d2}) → ${tile.name} (-$${tile.rent}).`;
-        } else if (["street", "rail", "util"].includes(tile.type)) {
-          if (mono.owners[nextP] == null) {
-            mono.canBuyTile = nextP;
-            mono.lastEvent = `Pionek ${activePlayer + 1} wyszedł dubletem (${d1}+${d2}) na wolne pole ${tile.name} ($${tile.price}).`;
-          } else {
-            const rent = computeRent(mono, nextP, sum, activePlayer);
-            applyCharge(mono, activePlayer, rent, mono.owners[nextP]);
-            mono.lastEvent = `Pionek ${activePlayer + 1} zapłacił $${rent} czynszu na ${tile.name}.`;
-          }
-        } else {
-          mono.lastEvent = `Pionek ${activePlayer + 1} wyszedł dubletem (${d1}+${d2}) → ${tile.name}.`;
-        }
-        mono.hasRolled = true;
-      } else {
-        mono.lastEvent = `Pionek ${activePlayer + 1} w więzieniu: rzut ${d1}+${d2} (brak dubletu).`;
-        mono.hasRolled = true;
-      }
-      io.to(currentRoom.code).emit("roomUpdate", getRoomState(currentRoom, Date.now()));
+function nextMonopolyTurn(mono, startAfter) {
+  const count = mono.playerCount;
+  for (let step = 1; step <= count; step++) {
+    const idx = (startAfter + step) % count;
+    if (!mono.bankrupt[idx]) {
+      mono.turn = idx;
+      mono.hasRolled = false;
+      mono.canBuyTile = null;
       return;
     }
+  }
+}
 
-    const startP = mono.positions[activePlayer] || 0;
-    const rawDest = startP + sum;
-    const passedStart = rawDest >= 40;
-    const dest = rawDest % 40;
-    if (passedStart) {
-      mono.money[activePlayer] = (mono.money[activePlayer] || 0) + 200;
+const TILE_PRICES = {
+  1: 60, 3: 60, 5: 200, 6: 100, 8: 100, 9: 120,
+  11: 140, 12: 150, 13: 140, 14: 160, 15: 200,
+  16: 180, 18: 180, 19: 200, 21: 220, 23: 220,
+  24: 240, 25: 200, 26: 260, 27: 260, 28: 150,
+  29: 280, 31: 300, 32: 300, 34: 320, 35: 200,
+  37: 350, 39: 400
+};
+
+const TILE_RENTS = {
+  1: 6, 3: 10, 5: 25, 6: 12, 8: 12, 9: 16,
+  11: 20, 12: 25, 13: 20, 14: 24, 15: 25,
+  16: 28, 18: 28, 19: 32, 21: 36, 23: 36,
+  24: 40, 25: 25, 26: 44, 27: 44, 28: 25,
+  29: 48, 31: 52, 32: 52, 34: 56, 35: 25,
+  37: 70, 39: 100
+};
+
+const TILE_NAMES = {
+  0: "START", 1: "Brązowa I", 2: "Kasa Społ.", 3: "Brązowa II", 4: "Podatek",
+  5: "Kolej Pn.", 6: "Jasnonieb. I", 7: "Szansa", 8: "Jasnonieb. II", 9: "Jasnonieb. III",
+  10: "WIĘZIENIE", 11: "Różowa I", 12: "Elektrownia", 13: "Różowa II", 14: "Różowa III",
+  15: "Kolej Wsch.", 16: "Pomarańcz. I", 17: "Kasa Społ.", 18: "Pomarańcz. II", 19: "Pomarańcz. III",
+  20: "PARKING", 21: "Czerwona I", 22: "Szansa", 23: "Czerwona II", 24: "Czerwona III",
+  25: "Kolej Pd.", 26: "Żółta I", 27: "Żółta II", 28: "Wodociągi", 29: "Żółta III",
+  30: "DO WIĘZIENIA", 31: "Zielona I", 32: "Zielona II", 33: "Kasa Społ.", 34: "Zielona III",
+  35: "Kolej Zach.", 36: "Szansa", 37: "Granatowa I", 38: "Podatek bog.", 39: "Granatowa II"
+};
+
+function resolveMonopolyLanding(room, p) {
+  const mono = room.monopoly;
+  const pos = mono.positions[p];
+  const pLabel = `Pionek ${p + 1}`;
+  const tName = TILE_NAMES[pos] || `Pole ${pos}`;
+
+  if (pos === 30) {
+    mono.positions[p] = 10;
+    mono.jailed[p] = true;
+    mono.lastEvent = `${pLabel} trafia do więzienia!`;
+    return;
+  }
+
+  if (pos === 4 || pos === 38) {
+    const tax = pos === 4 ? 200 : 100;
+    mono.money[p] -= tax;
+    mono.lastEvent = `${pLabel} płaci podatek $${tax} na ${tName}.`;
+    if (mono.money[p] < 0) {
+      mono.money[p] = 0;
+      mono.bankrupt[p] = true;
+      mono.lastEvent = `${pLabel} zbankrutował na ${tName}!`;
     }
-    mono.positions[activePlayer] = dest;
+    return;
+  }
 
-    const tile = MONO_DEFS[dest];
-    let msg = `Pionek ${activePlayer + 1} wyrzucił ${d1}+${d2} (${sum}) → ${tile.name}${passedStart ? " (+$200 START)" : ""}.`;
+  if (pos === 7 || pos === 22 || pos === 17 || pos === 33) {
+    const delta = [100, 150, -50, 50, -100][Math.floor(Math.random() * 5)];
+    mono.money[p] = Math.max(0, mono.money[p] + delta);
+    mono.lastEvent = delta >= 0
+      ? `${pLabel} (${tName}): +$${delta}!`
+      : `${pLabel} (${tName}): -$${Math.abs(delta)}.`;
+    return;
+  }
 
-    if (dest === 30) {
-      mono.positions[activePlayer] = 10;
-      mono.jailed[activePlayer] = true;
-      msg = `Pionek ${activePlayer + 1} wyrzucił ${d1}+${d2} → Idzie do więzienia!`;
-    } else if (tile.type === "tax") {
-      applyCharge(mono, activePlayer, tile.rent, null);
-      msg += ` Podatek -$${tile.rent}.`;
-    } else if (["street", "rail", "util"].includes(tile.type)) {
-      if (mono.owners[dest] == null) {
-        mono.canBuyTile = dest;
-        msg += ` Dostępne do kupienia za $${tile.price}.`;
+  if (TILE_PRICES[pos]) {
+    const owner = mono.owners[pos];
+    if (owner === null || owner === undefined) {
+      if (mono.money[p] >= TILE_PRICES[pos]) {
+        mono.canBuyTile = pos;
+        mono.lastEvent = `${pLabel} stanął na ${tName} ($${TILE_PRICES[pos]}).`;
       } else {
-        const rent = computeRent(mono, dest, sum, activePlayer);
-        applyCharge(mono, activePlayer, rent, mono.owners[dest]);
-        msg += ` Czynsz dla Pionka ${mono.owners[dest] + 1}: $${rent}.`;
+        mono.lastEvent = `${pLabel} stanął na ${tName} (za mało środków na zakup).`;
+      }
+    } else if (owner !== p && !mono.bankrupt[owner]) {
+      const rent = TILE_RENTS[pos] || 20;
+      const paid = Math.min(mono.money[p], rent);
+      mono.money[p] -= paid;
+      mono.money[owner] += paid;
+      mono.lastEvent = `${pLabel} płaci $${paid} czynszu graczowi Pionek ${owner + 1} (${tName}).`;
+      if (mono.money[p] <= 0 && rent > paid) {
+        mono.money[p] = 0;
+        mono.bankrupt[p] = true;
+        mono.lastEvent = `${pLabel} zbankrutował przez czynsz na ${tName}!`;
+      }
+    } else {
+      mono.lastEvent = `${pLabel} na swoim polu (${tName}).`;
+    }
+    return;
+  }
+
+  mono.lastEvent = `${pLabel} stanął na polu ${tName}.`;
+}
+
+io.on("connection", (socket) => {
+  socketMeta.set(socket.id, { name: "Gracz", roomCode: null });
+
+  socket.on("setName", (rawName) => {
+    const name = String(rawName || "").trim().slice(0, 24) || "Gracz";
+    const meta = socketMeta.get(socket.id) || { name, roomCode: null };
+    meta.name = name;
+    socketMeta.set(socket.id, meta);
+
+    if (meta.roomCode && rooms.has(meta.roomCode)) {
+      const room = rooms.get(meta.roomCode);
+      const seat = findSocketSeat(room, socket.id);
+      if (seat >= 0 && room.seats[seat]) {
+        room.seats[seat].name = name;
+        broadcastRoom(room);
       }
     }
+  });
 
-    if (mono.bankrupt[activePlayer]) {
-      msg += ` Pionek ${activePlayer + 1} zbankrutował!`;
-      mono.canBuyTile = null;
-      mono.hasRolled = true;
-    } else if (isDouble && !mono.jailed[activePlayer] && mono.canBuyTile == null) {
-      mono.hasRolled = false;
-      msg += " Dublet — dodatkowy rzut!";
+  socket.on("joinRoom", (payload = {}, cb) => {
+    const ack = typeof cb === "function" ? cb : () => {};
+    const rawCode = String(payload.roomCode || "").trim().toUpperCase();
+    const name = String(payload.name || socketMeta.get(socket.id)?.name || "Gracz")
+      .trim()
+      .slice(0, 24) || "Gracz";
+
+    let room = null;
+    if (rawCode) {
+      room = rooms.get(rawCode);
+      if (!room) {
+        return ack({ error: `Pokój "${rawCode}" nie istnieje.` });
+      }
     } else {
-      mono.hasRolled = true;
+      const code = generateUniqueRoomCode();
+      room = createRoom(code, socket.id, payload);
+      rooms.set(code, room);
     }
 
-    mono.lastEvent = msg;
-    io.to(currentRoom.code).emit("roomUpdate", getRoomState(currentRoom, Date.now()));
+    const meta = socketMeta.get(socket.id) || { name, roomCode: null };
+    if (meta.roomCode && meta.roomCode !== room.code && rooms.has(meta.roomCode)) {
+      socket.leave(meta.roomCode);
+    }
+
+    meta.name = name;
+    meta.roomCode = room.code;
+    socketMeta.set(socket.id, meta);
+    socket.join(room.code);
+
+    if (!room.hostId) {
+      room.hostId = socket.id;
+    }
+
+    assignSeat(room, socket.id, name, -1, payload.preferredColor);
+    broadcastRoom(room);
+    return ack({ ok: true, state: serializeRoom(room) });
   });
 
-  socket.on("monopolyBuy", () => {
-    if (!currentRoom || normalizeMode(currentRoom.mode) !== "monopoly") return;
-    const seat = currentRoom.seats.findIndex(s => s && s.id === socket.id);
-    if (seat === -1 || !currentRoom.monopoly) return;
-    const mono = currentRoom.monopoly;
-    const idx = mono.canBuyTile;
-    if (idx == null || mono.owners[idx] != null) return;
-    const tile = MONO_DEFS[idx];
-    const pIdx = mono.turn;
-    if ((mono.money[pIdx] || 0) < tile.price) return;
-    mono.money[pIdx] -= tile.price;
-    mono.owners[idx] = pIdx;
-    mono.canBuyTile = null;
-    mono.lastEvent = `Pionek ${pIdx + 1} kupił ${tile.name} za $${tile.price}.`;
-    io.to(currentRoom.code).emit("roomUpdate", getRoomState(currentRoom, Date.now()));
+  socket.on("takeSeat", (seatIdx) => {
+    const ctx = getCurrentRoomAndSeat(socket);
+    if (!ctx) return;
+    const { room, seat, meta } = ctx;
+    if (seat >= 0) return;
+    const target = Number(seatIdx);
+    const limit = getSeatLimit(room);
+    if (target < 0 || target >= limit || room.seats[target]) return;
+    if (room.mode !== "monopoly" && room.eliminated[target]) return;
+
+    room.seats[target] = { id: socket.id, name: meta.name };
+    broadcastRoom(room);
   });
 
-  socket.on("monopolySkipBuy", () => {
-    if (!currentRoom || normalizeMode(currentRoom.mode) !== "monopoly") return;
-    const seat = currentRoom.seats.findIndex(s => s && s.id === socket.id);
-    if (seat === -1 || !currentRoom.monopoly) return;
-    const mono = currentRoom.monopoly;
-    if (mono.canBuyTile == null) return;
-    const tile = MONO_DEFS[mono.canBuyTile];
-    mono.canBuyTile = null;
-    mono.lastEvent = `Pionek ${mono.turn + 1} nie kupił ${tile.name}.`;
-    io.to(currentRoom.code).emit("roomUpdate", getRoomState(currentRoom, Date.now()));
-  });
+  socket.on("changeColor", (colorIdx) => {
+    const ctx = getCurrentRoomAndSeat(socket);
+    if (!ctx) return;
+    const { room, seat } = ctx;
+    if (seat < 0) return;
+    const idx = Number(colorIdx);
+    if (idx < 0 || idx >= 15) return;
+    if (room.cols.includes(idx) && room.cols[seat] !== idx) return;
 
-  socket.on("monopolyPayBail", () => {
-    if (!currentRoom || normalizeMode(currentRoom.mode) !== "monopoly") return;
-    const seat = currentRoom.seats.findIndex(s => s && s.id === socket.id);
-    if (seat === -1 || !currentRoom.monopoly) return;
-    const mono = currentRoom.monopoly;
-    const pIdx = mono.turn;
-    if (!mono.jailed[pIdx] || mono.hasRolled) return;
-    if ((mono.money[pIdx] || 0) < 50) return;
-    mono.money[pIdx] -= 50;
-    mono.jailed[pIdx] = false;
-    mono.lastEvent = `Pionek ${pIdx + 1} zapłacił $50 kaucji i wyszedł z więzienia.`;
-    io.to(currentRoom.code).emit("roomUpdate", getRoomState(currentRoom, Date.now()));
-  });
-
-  socket.on("monopolyEndTurn", () => {
-    if (!currentRoom || normalizeMode(currentRoom.mode) !== "monopoly") return;
-    const seat = currentRoom.seats.findIndex(s => s && s.id === socket.id);
-    if (seat === -1 || !currentRoom.monopoly) return;
-    const mono = currentRoom.monopoly;
-    if (!mono.hasRolled && !mono.bankrupt[mono.turn]) return;
-    mono.canBuyTile = null;
-    mono.hasRolled = false;
-    mono.turn = nextActiveMonopolyTurn(mono, mono.turn);
-    mono.lastEvent = `Tura Pionka ${mono.turn + 1}.`;
-    io.to(currentRoom.code).emit("roomUpdate", getRoomState(currentRoom, Date.now()));
+    room.cols[seat] = idx;
+    broadcastRoom(room);
   });
 
   socket.on("confirmStart", () => {
-    if (!currentRoom) return;
-    const now = Date.now();
-    syncClocks(currentRoom, now, !!(currentRoom.isDraw || currentRoom.gameOver));
-    if (!currentRoom.isDraw && !currentRoom.gameOver && normalizeMode(currentRoom.mode) !== "monopoly") {
-      currentRoom.clock.running = true;
-      currentRoom.clock.lastTickAt = now;
-    }
-    io.to(currentRoom.code).emit("roomUpdate", getRoomState(currentRoom, now));
+    const ctx = getCurrentRoomAndSeat(socket);
+    if (!ctx) return;
+    const { room } = ctx;
+    if (room.mode === "monopoly" || room.gameOver || room.isDraw) return;
+    room.clock.running = true;
+    room.clock.lastTickAt = Date.now();
+    broadcastRoom(room);
   });
 
-  socket.on("makeMove", (moveData, nextMeta) => {
-    if (!currentRoom || currentRoom.isDraw || currentRoom.gameOver) return;
-    const seat = currentRoom.seats.findIndex(s => s && s.id === socket.id);
-    if (seat === -1) return;
+  socket.on("makeMove", (moveData, metaInfo = {}) => {
+    const ctx = getCurrentRoomAndSeat(socket);
+    if (!ctx) return;
+    const { room } = ctx;
+    if (room.mode === "monopoly" || room.gameOver || room.isDraw) return;
     if (!Array.isArray(moveData) || moveData.length < 2) return;
-    const now = Date.now();
-    syncClocks(currentRoom, now, false);
-    currentRoom.drawOfferBy = null;
-    currentRoom.mv.push([moveData[0], moveData[1], moveData[2] || null]);
 
-    if (nextMeta && typeof nextMeta === "object") {
-      if (
-        typeof nextMeta.nextTurn === "number" &&
-        nextMeta.nextTurn >= 0 &&
-        nextMeta.nextTurn <= 2
-      ) {
-        currentRoom.clock.activeTurn = nextMeta.nextTurn;
-      }
-      if (nextMeta.gameOver) {
-        currentRoom.clock.running = false;
-        currentRoom.gameOver = true;
-      } else {
-        currentRoom.clock.running = true;
-      }
+    flushClock(room);
+
+    const a = Number(moveData[0]);
+    const b = Number(moveData[1]);
+    const promo = moveData[2] ? String(moveData[2]) : null;
+    const rolls = Array.isArray(moveData[3])
+      ? moveData[3].slice(0, 4).map((x) => Number(x)).filter((x) => Number.isFinite(x))
+      : null;
+
+    if (!Number.isInteger(a) || !Number.isInteger(b)) return;
+
+    room.mv.push([a, b, promo, rolls]);
+    room.drawOfferBy = null;
+
+    if (!room.clock.running) {
+      room.clock.running = true;
+    }
+    room.clock.lastTickAt = Date.now();
+
+    if (typeof metaInfo?.nextTurn === "number" && metaInfo.nextTurn >= 0 && metaInfo.nextTurn < 3) {
+      room.turn = metaInfo.nextTurn;
+    } else {
+      room.turn = (room.turn + 1) % 3;
     }
 
-    io.to(currentRoom.code).emit("roomUpdate", getRoomState(currentRoom, now));
+    if (metaInfo?.gameOver) {
+      room.gameOver = true;
+      room.clock.running = false;
+    }
+
+    broadcastRoom(room);
   });
 
   socket.on("offerDraw", () => {
-    if (!currentRoom || currentRoom.isDraw || currentRoom.gameOver) return;
-    const seat = currentRoom.seats.findIndex(s => s && s.id === socket.id);
-    if (seat === -1) return;
-    const now = Date.now();
-    syncClocks(currentRoom, now, false);
-    if (currentRoom.drawOfferBy === null) {
-      currentRoom.drawOfferBy = seat;
-    } else if (currentRoom.drawOfferBy === seat) {
-      currentRoom.drawOfferBy = null;
+    const ctx = getCurrentRoomAndSeat(socket);
+    if (!ctx) return;
+    const { room, seat } = ctx;
+    if (room.mode === "monopoly" || room.gameOver || room.isDraw) return;
+    if (seat < 0 || seat >= 3 || room.eliminated[seat]) return;
+
+    if (room.drawOfferBy === null) {
+      room.drawOfferBy = seat;
+    } else if (room.drawOfferBy === seat) {
+      room.drawOfferBy = null;
     } else {
-      currentRoom.isDraw = true;
-      currentRoom.gameOver = true;
-      currentRoom.drawOfferBy = null;
-      currentRoom.clock.running = false;
+      room.isDraw = true;
+      room.gameOver = true;
+      room.drawOfferBy = null;
+      room.clock.running = false;
     }
-    io.to(currentRoom.code).emit("roomUpdate", getRoomState(currentRoom, now));
+    broadcastRoom(room);
+  });
+
+  socket.on("changeMode", (nextMode, extra = {}) => {
+    const ctx = getCurrentRoomAndSeat(socket);
+    if (!ctx) return;
+    const { room } = ctx;
+    if (room.hostId !== socket.id) return;
+
+    const mode = normalizeMode(nextMode);
+    const pCount = normalizeMonopolyPlayers(extra?.monopolyPlayers ?? room.monopoly.playerCount);
+    room.mode = mode;
+    resetChessMatch(room);
+    resetMonopolyMatch(room, pCount);
+    room.sp = makeSpecialPerm();
+
+    for (let i = getSeatLimit(room); i < room.seats.length; i++) {
+      room.seats[i] = null;
+    }
+
+    broadcastRoom(room);
+  });
+
+  socket.on("changeTime", (mins) => {
+    const ctx = getCurrentRoomAndSeat(socket);
+    if (!ctx) return;
+    const { room } = ctx;
+    if (room.hostId !== socket.id) return;
+
+    resetChessMatch(room, mins);
+    broadcastRoom(room);
+  });
+
+  socket.on("setMonopolyPlayers", (cnt) => {
+    const ctx = getCurrentRoomAndSeat(socket);
+    if (!ctx) return;
+    const { room } = ctx;
+    if (room.hostId !== socket.id) return;
+
+    resetMonopolyMatch(room, cnt);
+    for (let i = getSeatLimit(room); i < room.seats.length; i++) {
+      room.seats[i] = null;
+    }
+    broadcastRoom(room);
   });
 
   socket.on("resetGame", () => {
-    if (!currentRoom || currentRoom.hostId !== socket.id) return;
-    const now = Date.now();
-    currentRoom.mv = [];
-    currentRoom.drawOfferBy = null;
-    currentRoom.isDraw = false;
-    currentRoom.gameOver = false;
-    const mode = normalizeMode(currentRoom.mode);
-    currentRoom.monopoly = createMonopolyState(currentRoom.monopoly?.playerCount || 4);
-    const shouldRun = mode !== "monopoly" && hasFullLobby(currentRoom);
-    currentRoom.clock = createClockState(now, currentRoom.totalMinutes || DEFAULT_TOTAL_MINUTES, shouldRun);
-    io.to(currentRoom.code).emit("roomUpdate", getRoomState(currentRoom, now));
+    const ctx = getCurrentRoomAndSeat(socket);
+    if (!ctx) return;
+    const { room } = ctx;
+    if (room.hostId !== socket.id) return;
+
+    if (room.mode === "monopoly") {
+      resetMonopolyMatch(room, room.monopoly.playerCount);
+    } else {
+      resetChessMatch(room, room.clock.totalMinutes);
+      room.monopoly = createMonopolyState(room.monopoly.playerCount);
+      room.sp = makeSpecialPerm();
+    }
+    broadcastRoom(room);
+  });
+
+  socket.on("monopolyRoll", () => {
+    const ctx = getCurrentRoomAndSeat(socket);
+    if (!ctx) return;
+    const { room, seat } = ctx;
+    if (room.mode !== "monopoly") return;
+    const mono = room.monopoly;
+    if (seat !== mono.turn || mono.hasRolled || mono.bankrupt[seat]) return;
+
+    const d1 = 1 + Math.floor(Math.random() * 6);
+    const d2 = 1 + Math.floor(Math.random() * 6);
+    mono.dice = [d1, d2];
+    mono.rollSeq += 1;
+
+    if (mono.jailed[seat]) {
+      if (d1 === d2) {
+        mono.jailed[seat] = false;
+        const steps = d1 + d2;
+        const prev = mono.positions[seat];
+        const next = (prev + steps) % 40;
+        if (prev + steps >= 40) mono.money[seat] += 200;
+        mono.positions[seat] = next;
+        mono.hasRolled = true;
+        resolveMonopolyLanding(room, seat);
+      } else {
+        mono.hasRolled = true;
+        mono.lastEvent = `Pionek ${seat + 1} wyrzucił ${d1}+${d2} i zostaje w więzieniu.`;
+      }
+      broadcastRoom(room);
+      return;
+    }
+
+    const steps = d1 + d2;
+    const prev = mono.positions[seat];
+    const next = (prev + steps) % 40;
+    if (prev + steps >= 40) {
+      mono.money[seat] += 200;
+    }
+    mono.positions[seat] = next;
+    mono.hasRolled = true;
+    resolveMonopolyLanding(room, seat);
+    broadcastRoom(room);
+  });
+
+  socket.on("monopolyPayBail", () => {
+    const ctx = getCurrentRoomAndSeat(socket);
+    if (!ctx) return;
+    const { room, seat } = ctx;
+    if (room.mode !== "monopoly") return;
+    const mono = room.monopoly;
+    if (seat !== mono.turn || mono.hasRolled || !mono.jailed[seat]) return;
+    if (mono.money[seat] < 50) return;
+
+    mono.money[seat] -= 50;
+    mono.jailed[seat] = false;
+    mono.lastEvent = `Pionek ${seat + 1} zapłacił $50 kaucji i wychodzi z więzienia.`;
+    broadcastRoom(room);
+  });
+
+  socket.on("monopolyBuy", () => {
+    const ctx = getCurrentRoomAndSeat(socket);
+    if (!ctx) return;
+    const { room, seat } = ctx;
+    if (room.mode !== "monopoly") return;
+    const mono = room.monopoly;
+    if (seat !== mono.turn || mono.canBuyTile == null) return;
+
+    const tileIdx = mono.canBuyTile;
+    const price = TILE_PRICES[tileIdx];
+    if (!price || mono.money[seat] < price || mono.owners[tileIdx] != null) return;
+
+    mono.money[seat] -= price;
+    mono.owners[tileIdx] = seat;
+    mono.canBuyTile = null;
+    mono.lastEvent = `Pionek ${seat + 1} kupił ${TILE_NAMES[tileIdx]} za $${price}.`;
+    broadcastRoom(room);
+  });
+
+  socket.on("monopolySkipBuy", () => {
+    const ctx = getCurrentRoomAndSeat(socket);
+    if (!ctx) return;
+    const { room, seat } = ctx;
+    if (room.mode !== "monopoly") return;
+    const mono = room.monopoly;
+    if (seat !== mono.turn || mono.canBuyTile == null) return;
+
+    const skipped = TILE_NAMES[mono.canBuyTile] || "pole";
+    mono.canBuyTile = null;
+    mono.lastEvent = `Pionek ${seat + 1} pominął zakup pola ${skipped}.`;
+    broadcastRoom(room);
+  });
+
+  socket.on("monopolyEndTurn", () => {
+    const ctx = getCurrentRoomAndSeat(socket);
+    if (!ctx) return;
+    const { room, seat } = ctx;
+    if (room.mode !== "monopoly") return;
+    const mono = room.monopoly;
+    if (seat !== mono.turn || !mono.hasRolled) return;
+
+    nextMonopolyTurn(mono, seat);
+    mono.lastEvent = `Kolej gracza: Pionek ${mono.turn + 1}.`;
+    broadcastRoom(room);
   });
 
   socket.on("disconnect", () => {
-    if (!currentRoom) return;
-    const now = Date.now();
-    syncClocks(currentRoom, now, !!(currentRoom.isDraw || currentRoom.gameOver));
-    const seat = currentRoom.seats.findIndex(s => s && s.id === socket.id);
-    if (seat !== -1) currentRoom.seats[seat] = null;
-    if (currentRoom.drawOfferBy === seat) currentRoom.drawOfferBy = null;
+    const meta = socketMeta.get(socket.id);
+    socketMeta.delete(socket.id);
+    if (!meta || !meta.roomCode) return;
 
-    if (currentRoom.hostId === socket.id) {
-      const next = currentRoom.seats.find(s => s !== null);
-      if (next) currentRoom.hostId = next.id;
+    const room = rooms.get(meta.roomCode);
+    if (!room) return;
+
+    flushClock(room);
+
+    const seat = findSocketSeat(room, socket.id);
+    if (seat >= 0) {
+      room.seats[seat] = null;
     }
 
-    if (currentRoom.seats.every(s => s === null)) {
-      const code = currentRoom.code;
-      setTimeout(() => {
-        const r = rooms.get(code);
-        if (r && r.seats.every(s => s === null)) rooms.delete(code);
-      }, 5 * 60 * 1000);
-    } else {
-      io.to(currentRoom.code).emit("roomUpdate", getRoomState(currentRoom, now));
+    if (room.hostId === socket.id) {
+      const nextHost = room.seats.find((s) => s && s.id);
+      room.hostId = nextHost ? nextHost.id : null;
     }
+
+    const anyPresent = room.seats.some(Boolean);
+    if (!anyPresent) {
+      rooms.delete(room.code);
+      return;
+    }
+
+    broadcastRoom(room);
   });
 });
 
-const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => console.log(`Serwer działa na porcie ${PORT}`));
+server.listen(PORT, () => {
+  console.log(`Serwer działa na http://localhost:${PORT}`);
+});
