@@ -652,11 +652,6 @@ function buildBackRow(count, sideIdx, rowCells){
  const row=Array(count).fill("p");
  if(count<=0)return row;
 
- const cellCol=idx=>{
-  const cid=rowCells?.[idx];
-  return (cid!=null && geom.col && typeof geom.col[cid]==="number") ? geom.col[cid] : (idx%2);
- };
-
  if(count>=2){
   row[0]="r";
   row[count-1]="r";
@@ -674,45 +669,25 @@ function buildBackRow(count, sideIdx, rowCells){
 
  const getFree=()=>Array.from({length:count},(_,i)=>i).filter(i=>row[i]==="p");
 
- const placeSymPair=(piece, preferredLeftColor=null)=>{
-  const free=getFree();
-  if(!free.length)return;
-  if(free.length===1){
-   row[free[0]]=piece;
-   return;
-  }
-  let leftIdx=null;
-  if(preferredLeftColor!=null){
-   leftIdx=free.find(i=>cellCol(i)===preferredLeftColor) ?? null;
-  }
-  if(leftIdx==null) leftIdx=free[0];
-  const leftCol=cellCol(leftIdx);
-
-  const rightCandidates=[...free].reverse();
-  let rightIdx=rightCandidates.find(i=>i!==leftIdx && cellCol(i)!==leftCol)
-   ?? rightCandidates.find(i=>i!==leftIdx)
-   ?? null;
-
-  row[leftIdx]=piece;
-  if(rightIdx!=null && rightIdx!==leftIdx){
-   row[rightIdx]=piece;
+ const placeLeftRight=(piece, pairsCount=1)=>{
+  for(let k=0;k<pairsCount;k++){
+   const free=getFree();
+   if(!free.length)break;
+   const l=free.shift();
+   row[l]=piece;
+   if(free.length){
+    const r=free.pop();
+    if(r!==l) row[r]=piece;
+   }
   }
  };
 
- placeSymPair("b", sideIdx===0 ? 0 : 1);
  if(activeMode==="big"){
-  const firstBishopCol = cellCol(row.indexOf("b"));
-  placeSymPair("b", firstBishopCol===0 ? 1 : 0);
- }
-
- const remForKnights=getFree();
- while(remForKnights.length){
-  const l=remForKnights.shift();
-  row[l]="n";
-  if(remForKnights.length){
-   const r=remForKnights.pop();
-   if(r!==l) row[r]="n";
-  }
+  placeLeftRight("n", 1);
+  placeLeftRight("b", 2);
+ }else{
+  placeLeftRight("n", 1);
+  placeLeftRight("b", 1);
  }
 
  return row;
