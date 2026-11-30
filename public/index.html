@@ -160,6 +160,7 @@ svg{width:min(98vw,calc(86vh*1.15));height:auto;user-select:none;touch-action:ma
 }
 .m-controls{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;max-width:95%}
 .m-status-txt{font-size:12.5px;font-weight:700;color:#233529;background:#fff8;padding:6px 12px;border-radius:10px;max-width:92%}
+#toast{position:fixed;top:14px;left:50%;transform:translateX(-50%);background:#201a13;color:#fbbf24;border:2px solid #fbbf24;padding:10px 18px;border-radius:12px;font-weight:800;z-index:20;display:none;max-width:92vw;text-align:center;box-shadow:0 8px 24px #000a}#modePick{grid-template-columns:repeat(4,1fr)}
 </style></head><body>
 
 <div id="bar">
@@ -354,7 +355,7 @@ svg{width:min(98vw,calc(86vh*1.15));height:auto;user-select:none;touch-action:ma
 
 <script src="/socket.io/socket.io.js"></script>
 <script>
-const socket = io();
+const socket = io();let ADMIN=false, SPERM=[0,1,2], SP={used:[{},{},{}],skip:[0,0,0],pend:null};const SPC=[24,54,104];const SPCOL=["#f5c542","#6ea8ff","#8ff3ff"], SPICO=["?","🛡","❄"], SPNAME=["NIESPODZIANKA","TARCZA","ZAMROŻENIE"];const SPCONF=[ "Pole NIESPODZIANKA (złote)!\n70%: dostajesz dodatkową figurę (skoczek/goniec/wieża)\n30%: tracisz losowy pion (nie hetmana ani króla)\nDziała tylko raz na gracza. Zaryzykować?", "Pole TARCZY!\n70%: ta figura nie może być zbita do Twojego następnego ruchu\n30%: tracisz następną turę\nDziała tylko raz na gracza. Zaryzykować?", "Pole ZAMROŻENIA!\n70%: zamrażasz wybraną figurę przeciwnika na 3 rundy (nie hetmana ani króla)\n30%: zamarza Twoja losowa figura na 3 rundy\nDziała tylko raz na gracza. Zaryzykować?"];const specOn=()=>activeMode==="big";const specEffectAt=b=>{const i=SPC.indexOf(b);return(i<0||!specOn())?-1:SPERM[i];};const freezeTargets=o=>B.map((x,c)=>x&&x.o!==o&&alive[x.o]&&x.t!=="q"&&x.t!=="k"?c:-1).filter(c=>c>=0);function toast(msg){let t=document.getElementById("toast");if(!t){t=document.createElement("div");t.id="toast";document.body.appendChild(t);}t.textContent=msg;t.style.display="block";clearTimeout(t._h);t._h=setTimeout(()=>t.style.display="none",4500);}function applySpecial(b,p,r,quiet){ const ef=specEffectAt(b); if(ef<0||SP.used[p.o][b])return ""; SP.used[p.o][b]=1; const o=p.o,R=i=>(r&&typeof r[i]==="number")?r[i]:.5,good=R(0)<.7; const own=()=>B.map((x,c)=>x&&x.o===o&&x.t!=="q"&&x.t!=="k"?c:-1).filter(c=>c>=0); let txt=""; if(ef===0){  if(good){   const free=[];   [[0,5],[1,2],[3,4]][o].forEach(q=>{for(let k=0;k<25;k++){const c=q*25+k;if(!B[c]&&!SPC.includes(c))free.push(c);}});   if(free.length){const c=free[Math.floor(R(1)*free.length)],t="nbr"[Math.floor(R(2)*3)];B[c]={t,o,moved:1};txt=` ✨+${G[t]}${geom.cells[c].name}`;}   else txt=" ✨ brak miejsca";  }else{   const cand=own().filter(c=>{const x=B[c];B[c]=null;const ok=!inCheck(o);B[c]=x;return ok;});   if(cand.length){const c=cand[Math.floor(R(1)*cand.length)],x=B[c];B[c]=null;txt=` 💥-${G[x.t]}${geom.cells[c].name}`;}   else txt=" 💥 uniknął straty";  } }else if(ef===1){  if(good){p.sh=1;txt=" 🛡 tarcza";}else{SP.skip[o]++;txt=" ⏳ strata tury";} }else{  if(good){   if(freezeTargets(o).length){SP.pend={o};txt=" ❄ wybiera cel";}else txt=" ❄ brak celów";  }else{   const c=own();   if(c.length){const i=c[Math.floor(R(1)*c.length)];B[i].fz=3;txt=` 🧊 zamarza ${G[B[i].t]}${geom.cells[i].name}`;}  } } if(!quiet){toast(`${playerName(o)}\n${SPNAME[ef]}: ${good?"SZCZĘŚCIE":"PECH"}${txt}${SP.pend?" — wybierz cel!":""}`);snd(good?880:200,.25,good?"sine":"sawtooth");} return txt;}function applyFreezePick(b,quiet){ const o=SP.pend?SP.pend.o:turn,t=B[b];SP.pend=null; if(t&&t.o!==o&&t.t!=="q"&&t.t!=="k")t.fz=3; last=[b,b]; if(!quiet){toast("❄ Zamrożono figurę na 3 rundy!");snd(300,.25,"triangle");} advance(); return {text:"❄"+(t?G[t.t]+geom.cells[b].name:""),o};}function specCells(rot,sc){ if(!specOn())return ""; let h=""; SPC.forEach((id,i)=>{const c=geom.cells[id],ef=SPERM[i],col=SPCOL[ef];  h+=`<polygon points="${c.pts.map(p=>p.join(",")).join(" ")}" fill="${col}" fill-opacity=".55" stroke="${col}" stroke-width="5" pointer-events="none"/>`;  h+=`<text class="lb" style="font-size:${(34*sc).toFixed(1)}px" x="${c.ctr[0]}" y="${c.ctr[1]-18}" transform="rotate(${-rot} ${c.ctr[0]} ${c.ctr[1]})">${SPICO[ef]}</text>`;}); return h;}function specOverlay(rot,sc){ if(!specOn())return ""; let h=""; geom.cells.forEach(c=>{const p=B[c.id];if(!p||(!p.sh&&!(p.fz>0)))return;  const x=c.ctr[0],y=c.ctr[1],rt=`rotate(${-rot} ${x} ${y})`;  if(p.sh)h+=`<circle cx="${x}" cy="${y}" r="${(44*sc).toFixed(1)}" fill="#ffd54a" fill-opacity=".18" stroke="#ffd54a" stroke-width="6" style="filter:drop-shadow(0 0 8px #ffd54a)" pointer-events="none"/><text x="${x+28*sc}" y="${y-28*sc}" transform="${rt}" style="font-size:${(24*sc).toFixed(1)}px" text-anchor="middle" dominant-baseline="central" pointer-events="none">🛡</text>`;  if(p.fz>0){   h+=`<circle cx="${x}" cy="${y}" r="${(42*sc).toFixed(1)}" fill="#bff3ff" fill-opacity=".5" stroke="#8ff3ff" stroke-width="5" stroke-dasharray="6 4" pointer-events="none"/>`;   for(let k=0;k<6;k++){const a=k*Math.PI/3,rr=38*sc;h+=`<line x1="${x}" y1="${y}" x2="${(x+Math.cos(a)*rr).toFixed(1)}" y2="${(y+Math.sin(a)*rr).toFixed(1)}" stroke="#fff" stroke-opacity=".75" stroke-width="3" pointer-events="none"/>`;}   h+=`<text x="${x+28*sc}" y="${y-28*sc}" transform="${rt}" style="font-size:${(22*sc).toFixed(1)}px;fill:#fff;font-weight:900" text-anchor="middle" dominant-baseline="central" pointer-events="none">❄${p.fz}</text>`;  }}); if(SP.pend&&canCurrentUserMove())freezeTargets(SP.pend.o).forEach(i=>{const c=geom.cells[i];h+=`<circle cx="${c.ctr[0]}" cy="${c.ctr[1]}" r="${(46*sc).toFixed(1)}" fill="none" stroke="#8ff3ff" stroke-width="7" stroke-dasharray="10 6" pointer-events="none"/>`;}); return h;}
 let MY_SEAT = -1, IS_HOST = false, ROOM_CODE = "", SEATS = [null, null, null, null];
 let pendingPromo = null, drawOfferBy = null, isDraw = false, serverGameOver = false, endShownForKey = "";
 let lobbyColor = 0, lobbyMode = "classic", lobbyMinutes = 120, lobbyMonoPlayers = 4, activeMode = "classic";
@@ -572,7 +573,7 @@ function isGameOverNow(){
 }
 
 function handleTimeoutsIfNeeded(){
- if(activeMode==="monopoly"||!B||!alive||!clockState.running)return false;
+ if(ADMIN||activeMode==="monopoly"||!B||!alive||!clockState.running)return false;
  if(isGameOverNow())return false;
  const {remainingMs}=getLiveClocks();
  let changed=false;
@@ -629,28 +630,19 @@ function canCurrentUserMove(){
  if(activeMode==="monopoly"||pos!==mv.length||isDraw||timeoutStatus||serverGameOver)return false;
  if(MY_SEAT<0)return false;
  if(!alive[MY_SEAT])return false;
- return turn===MY_SEAT;
+ return ADMIN||turn===MY_SEAT;
 }
 
-function emitMoveWithMeta(a,b,promo){
- if(!canCurrentUserMove())return;
- const snapB=B.map(x=>x?{...x}:null);
- const snapTurn=turn;
- const snapAlive=[...alive];
- const snapStatus=status;
- apply(a,b,promo,true);
- const nextTurn=turn;
- const nextOver=isGameOverNow();
- B=snapB;
- turn=snapTurn;
- alive=snapAlive;
- status=snapStatus;
- socket.emit("makeMove",[a,b,promo||null],{nextTurn,gameOver:nextOver});
-}
+function emitMoveWithMeta(a,b,promo){ if(!canCurrentUserMove())return; const r=a===-1?null:[Math.random(),Math.random(),Math.random(),Math.random()]; const snapB=B.map(x=>x?{...x}:null),snapTurn=turn,snapAlive=[...alive],snapStatus=status,snapSP=JSON.stringify(SP),snapLast=last; apply(a,b,promo,true,r); const nextTurn=turn,nextOver=isGameOverNow(); B=snapB;turn=snapTurn;alive=snapAlive;status=snapStatus;SP=JSON.parse(snapSP);last=snapLast; socket.emit("makeMove",[a,b,promo||null,r],{nextTurn,gameOver:nextOver});}
 
 function buildBackRow(count, sideIdx, rowCells){
  const row=Array(count).fill("p");
  if(count<=0)return row;
+
+ const cellCol=idx=>{
+  const cid=rowCells?.[idx];
+  return (cid!=null && geom.col && typeof geom.col[cid]==="number") ? geom.col[cid] : (idx%2);
+ };
 
  if(count>=2){
   row[0]="r";
@@ -669,26 +661,40 @@ function buildBackRow(count, sideIdx, rowCells){
 
  const getFree=()=>Array.from({length:count},(_,i)=>i).filter(i=>row[i]==="p");
 
- const placeLeftRight=(piece, pairsCount=1)=>{
-  for(let k=0;k<pairsCount;k++){
-   const free=getFree();
-   if(!free.length)break;
-   const l=free.shift();
-   row[l]=piece;
-   if(free.length){
-    const r=free.pop();
-    if(r!==l) row[r]=piece;
+ const placeTwoBishopsDiffColor=()=>{
+  const free=getFree();
+  if(!free.length)return;
+  if(free.length===1){
+   row[free[0]]="b";
+   return;
+  }
+  let b1=free[0];
+  let b2=null;
+  for(let i=free.length-1;i>=0;i--){
+   const cand=free[i];
+   if(cand!==b1 && cellCol(cand)!==cellCol(b1)){
+    b2=cand;
+    break;
    }
   }
+  if(b2==null){
+   b2=free.find(i=>i!==b1) ?? null;
+  }
+  row[b1]="b";
+  if(b2!=null && b2!==b1)row[b2]="b";
  };
 
- if(activeMode==="big"){
-  placeLeftRight("n", 1);
-  placeLeftRight("b", 2);
- }else{
-  placeLeftRight("n", 1);
-  placeLeftRight("b", 1);
- }
+ const placeTwoKnights=()=>{
+  const free=getFree();
+  if(!free.length)return;
+  const k1=free[0];
+  const k2=free.length>1 ? free[free.length-1] : null;
+  row[k1]="n";
+  if(k2!=null && k2!==k1)row[k2]="n";
+ };
+
+ placeTwoBishopsDiffColor();
+ placeTwoKnights();
 
  return row;
 }
@@ -696,7 +702,7 @@ function buildBackRow(count, sideIdx, rowCells){
 function setup(){
  const total=geom.cells.length;
  B=Array(total).fill(null);
- status="";timeoutStatus="";timeoutEliminated=[false,false,false];
+ status="";timeoutStatus="";timeoutEliminated=[false,false,false];SP={used:[{},{},{}],skip:[0,0,0],pend:null};
  turn=0;alive=[1,1,1];sel=null;hl=[];last=null;
  SIDES.forEach((S,o)=>{
   const d=[S.b[0]-S.a[0],S.b[1]-S.a[1]],L=Math.hypot(...d),row=[];
@@ -734,13 +740,16 @@ const dnext=(c,k)=>{
   const vecOut=[oCtr[0]-vPt[0],oCtr[1]-vPt[1]];
   const l2=Math.hypot(...vecOut)||1;
   const cos=(vecIn[0]*vecOut[0]+vecIn[1]*vecOut[1])/(l1*l2);
-  const sameBonus=(geom.col[o]===geom.col[c])?0.05:0;
-  if(cos>0.35 && (cos+sameBonus)>bestScore){
-   bestScore=cos+sameBonus;
+  const sameColBonus=(geom.col[o]===geom.col[c])?0.2:0;
+  const score=cos+sameColBonus;
+  if(cos>0.45 && score>bestScore){
+   bestScore=score;
    best=o;
   }
  }
- return best==null?null:[best,geom.cells[best].keys.indexOf(vk)];
+ if(best==null)return null;
+ const ki=geom.cells[best].keys.indexOf(vk);
+ return ki>=0?[best,ki]:null;
 };
 const drays=(c,k)=>{
  const r=[],seen=new Set([c]);
@@ -801,6 +810,13 @@ function knightPaths(c){
 function knight(c){return[...knightPaths(c).keys()];}
 
 const arrowPath=(a,z)=>{
+ if(B[a]?.t==="b"){
+  for(let k=0;k<4;k++){
+   const r=drays(a,k),i=r.indexOf(z);
+   if(i>=0)return[a,...r.slice(0,i+1)];
+  }
+  return null;
+ }
  for(let e=0;e<8;e++){const r=e<4?rays(a,e):drays(a,e-4),i=r.indexOf(z);if(i>=0)return[a,...r.slice(0,i+1)];}
  const kp=knightPaths(a);
  if(kp.has(z))return kp.get(z);
@@ -820,8 +836,8 @@ function pseudo(c){const p=B[c],me=p.o;let out=[];
 
 const fwdAfterTurn=(fc,fe,s,dd)=>{const vi=s==(fe+1)%4?(fe+1)%4:fe,k=geom.cells[dd[0]].keys.indexOf(geom.cells[fc].keys[vi]);return k<0?(dd[1]+2)%4:[(k+3)%4,k].find(e=>e!=dd[1]);};
 const att=c=>{const p=B[c];if(p.t!="p")return pseudo(c);const a=go(c,p.h),r=[];if(a)[1,3].forEach(t=>{const d=go(a[0],(a[1]+t)%4);d&&r.push(d[0]);});return r;};
-const attacked=(x,o)=>{for(let c=0;c<geom.cells.length;c++){const p=B[c];if(p&&p.o!=o&&alive[p.o]&&att(c).includes(x))return true;}return false;};
-const inCheck=o=>{const k=B.findIndex(p=>p&&p.o==o&&p.t=="k");return k>=0&&attacked(k,o);};
+const attacked=(x,o)=>{for(let c=0;c<geom.cells.length;c++){const p=B[c];if(p&&p.o!=o&&alive[p.o]&&!(p.fz>0)&&att(c).includes(x))return true;}return false;};
+const inCheck=o=>{const k=B.findIndex(p=>p&&p.o==o&&p.t=="k");return k>=0&&!B[k].sh&&attacked(k,o);};
 
 function findCastlingRookIndex(o, ki, dir){
  const hr=homeRow[o];
@@ -837,8 +853,8 @@ function findCastlingRookIndex(o, ki, dir){
 }
 
 function legal(c){
- const p=B[c],o=p.o,out=[];
- for(const b of pseudo(c)){const t=B[b];B[b]=p;B[c]=null;const ok=!inCheck(o);B[c]=p;B[b]=t;if(ok)out.push(b);}
+ const p=B[c],o=p.o,out=[]; if(p.fz>0)return [];
+ for(const b of pseudo(c)){if(B[b]&&B[b].sh&&B[b].o!==o)continue;const t=B[b];B[b]=p;B[c]=null;const ok=!inCheck(o);B[c]=p;B[b]=t;if(ok)out.push(b);}
  if(p.t=="k"&&!p.moved){
   const hr=homeRow[o],ki=hr.indexOf(c);
   if(ki>=0&&!inCheck(o)){
@@ -862,13 +878,13 @@ function legal(c){
  return [...new Set(out)];
 }
 const hasLegal=o=>B.some((p,c)=>p&&p.o==o&&legal(c).length);
-function advance(){
+function advance(){ if(SP.pend||ADMIN)return;
  status="";
  for(let g=0;g<4;g++){
   turn=(turn+1)%3;
-  if(!alive[turn])continue;
+  if(!alive[turn])continue;  if(SP.skip[turn]>0){SP.skip[turn]--;continue;}
   if(alive.reduce((x,y)=>x+y,0)<2)return;
-  if(hasLegal(turn))return;
+  if(hasLegal(turn))return;  if(!inCheck(turn)&&B.some(x=>x&&x.o===turn&&x.fz>0))continue;
   if(inCheck(turn)){
    B=B.map(x=>x&&x.o==turn?null:x);
    alive[turn]=0;
@@ -957,7 +973,7 @@ function triggerMoveFx(a, b, attackerType, attackerOwner, victimType){
  }, 1520);
 }
 
-function apply(a,b,promo,quiet){
+function apply(a,b,promo,quiet,r){ if(a===-1)return applyFreezePick(b,quiet); {const mo=B[a].o;B.forEach(x=>{if(x&&x.o===mo){x.sh=0;if(x.fz>0)x.fz--;}});}
  const p=B[a],t=B[b],cap=!!t,pt=p.t,who=p.o,vicPt=t?t.t:null;let note=null;
  if(p.t=="p"){const f=go(a,p.h),f2=f&&go(f[0],(f[1]+2)%4);
   if(f&&f[0]==b)p.h=(f[1]+2)%4;
@@ -979,7 +995,7 @@ function apply(a,b,promo,quiet){
    }
   }
  }
- p.moved=1;B[b]=p;B[a]=null;last=[a,b];
+p.moved=1;B[b]=p;B[a]=null;last=[a,b]; const spTxt=applySpecial(b,p,r,quiet);
  let promoTag="";
  if(p.t=="p"&&!go(b,p.h)){p.t=promo||"q";promoTag="="+G[p.t];}
  if(!quiet){
@@ -1004,49 +1020,25 @@ function apply(a,b,promo,quiet){
   }
  }
  advance();
- return {text: note||(G[pt]+geom.cells[a].name+(cap?"×":"→")+geom.cells[b].name+promoTag), o: who};
+ return {text: (note||(G[pt]+geom.cells[a].name+(cap?"×":"→")+geom.cells[b].name+promoTag))+spTxt, o: who};
 }
 
 function rebuild(n,quiet=true,triggerLatestFx=false){
  setup();notes=[];
  for(let k=0;k<n;k++){
   const isLatest = triggerLatestFx && (k === n - 1);
-  notes.push(apply(mv[k][0],mv[k][1],mv[k][2],quiet || !isLatest));
+  notes.push(apply(mv[k][0],mv[k][1],mv[k][2],quiet || !isLatest,mv[k][3]));
  }
  if(n<mv.length){
-  const snapB=B.map(x=>x?{...x}:null),snapTurn=turn,snapAlive=[...alive],snapLast=last,snapStatus=status;
-  for(let k=n;k<mv.length;k++)notes.push(apply(mv[k][0],mv[k][1],mv[k][2],true));
-  B=snapB;turn=snapTurn;alive=snapAlive;last=snapLast;status=snapStatus;
+  const snapB=B.map(x=>x?{...x}:null),snapTurn=turn,snapAlive=[...alive],snapLast=last,snapStatus=status,snapSP=JSON.stringify(SP);
+  for(let k=n;k<mv.length;k++)notes.push(apply(mv[k][0],mv[k][1],mv[k][2],true,mv[k][3]));
+  B=snapB;turn=snapTurn;alive=snapAlive;last=snapLast;status=snapStatus;SP=JSON.parse(snapSP);
  }
  handleTimeoutsIfNeeded();
  pos=n;sel=null;hl=[];
 }
 
-function pick(i){
- if(!canCurrentUserMove()) return;
- if(sel!=null&&hl.includes(i)){
-  const p=B[sel];
-  if(!p || p.o!==MY_SEAT){sel=null;hl=[];draw();return;}
-  let isPromo=false;
-  if(p.t=="p"){
-   let nh=p.h;const f=go(sel,p.h),f2=f&&go(f[0],(f[1]+2)%4);
-   if(f&&f[0]==i)nh=(f[1]+2)%4;
-   else if(f2&&f2[0]==i)nh=(f2[1]+2)%4;
-   else if(f)for(const tt of[1,3]){const sd=(f[1]+tt)%4,d=go(f[0],sd);if(d&&d[0]==i){nh=fwdAfterTurn(f[0],(f[1]+2)%4,sd,d);break;}}
-   if(!go(i,nh)) isPromo=true;
-  }
-  if(isPromo){
-   pendingPromo=[sel,i];
-   $("promoOv").style.display="flex";
-   return;
-  }
-  emitMoveWithMeta(sel,i,null);
-  sel=null;hl=[];arrows=[];marks.clear();
- }
- else if(turn===MY_SEAT && alive[MY_SEAT] && B[i] && B[i].o===MY_SEAT){sel=i;hl=legal(i);snd(700,.05);}
- else{sel=null;hl=[];}
- draw();
-}
+function pick(i){ if(!canCurrentUserMove()) return; if(SP.pend){  if(freezeTargets(SP.pend.o).includes(i)){sel=null;hl=[];emitMoveWithMeta(-1,i,null);}  return; } if(sel!=null&&hl.includes(i)){  const p=B[sel];  if(!p || (!ADMIN&&p.o!==MY_SEAT)){sel=null;hl=[];draw();return;}  const ef=specEffectAt(i);  if(ef>=0&&!SP.used[p.o][i]&&!confirm(SPCONF[ef])){sel=null;hl=[];draw();return;}  let isPromo=false;  if(p.t=="p"){   let nh=p.h;const f=go(sel,p.h),f2=f&&go(f[0],(f[1]+2)%4);   if(f&&f[0]==i)nh=(f[1]+2)%4;   else if(f2&&f2[0]==i)nh=(f2[1]+2)%4;   else if(f)for(const tt of[1,3]){const sd=(f[1]+tt)%4,d=go(f[0],sd);if(d&&d[0]==i){nh=fwdAfterTurn(f[0],(f[1]+2)%4,sd,d);break;}}   if(!go(i,nh)) isPromo=true;  }  if(isPromo){   pendingPromo=[sel,i];   $("promoOv").style.display="flex";   return;  }  emitMoveWithMeta(sel,i,null);  sel=null;hl=[];arrows=[];marks.clear(); } else if(B[i] && (ADMIN ? alive[B[i].o] : (turn===MY_SEAT && alive[MY_SEAT] && B[i].o===MY_SEAT))){sel=i;hl=legal(i);snd(700,.05);} else{sel=null;hl=[];} draw();}
 
 const shade=(h,p)=>{const n=parseInt(h.slice(1),16),f=c=>Math.max(0,Math.min(255,Math.round(p<0?c*(1+p):c+(255-c)*p)));return"#"+[n>>16,n>>8&255,n&255].map(f).map(v=>v.toString(16).padStart(2,"0")).join("")};
 const lum=h=>{const n=parseInt(h.slice(1),16);return((n>>16)*.3+(n>>8&255)*.59+(n&255)*.11)};
@@ -1297,7 +1289,7 @@ ${cl.map((c,o)=>`<linearGradient id="pg${o}" x1="0" y1="0" x2=".7" y2="1"><stop 
     for(let k=0;k<16;k++){const v=(k+rd(c.id,k+3))/16,a=lp(cp[0],cp[3],v),b=lp(cp[1],cp[2],v),mx=(a[0]+b[0])/2,my=(a[1]+b[1])/2,w=(rd(c.id,k+60)-.5)*9,dx=b[1]-a[1],dy=a[0]-b[0],L=Math.hypot(dx,dy)||1,q=rd(c.id,k+9);
      h+=`<path d="M${a[0]},${a[1]}Q${mx+dx/L*w},${my+dy/L*w} ${b[0]},${b[1]}" fill="none" stroke="${q>.82?(dk?"#d9b27c":"#fff2d6"):(dk?"#1f0e03":"#5b3a1a")}" stroke-opacity="${(.06+rd(c.id,k+30)*(q>.82?.15:.2)).toFixed(2)}" stroke-width="${(.6+rd(c.id,k+40)*(q>.82?1.4:2.4)).toFixed(1)}" pointer-events="none"/>`;}
    });}
-  if(T[2]==2)h+=`<g clip-path="url(#hx)" style="mix-blend-mode:multiply;pointer-events:none"><rect x="230" y="0" width="1520" height="1310" filter="url(#mb)" opacity=".6"/></g>`;
+  h+=specCells(rot,lbScale);if(T[2]==2)h+=`<g clip-path="url(#hx)" style="mix-blend-mode:multiply;pointer-events:none"><rect x="230" y="0" width="1520" height="1310" filter="url(#mb)" opacity=".6"/></g>`;
   if(lab.checked)geom.cells.forEach(c=>{if(!B[c.id])h+=`<text class="lb" style="font-size:${(22*lbScale).toFixed(1)}px" x="${c.ctr[0]}" y="${c.ctr[1]}" transform="rotate(${-rot} ${c.ctr[0]} ${c.ctr[1]})" fill="${geom.col[c.id]?"#ffffffb0":"#000000a0"}">${c.name}</text>`;});
   if(last)last.forEach(i=>h+=`<polygon points="${poly(i)}" fill="#ffe14d77" pointer-events="none"/>`);
   [0,1,2].forEach(o=>{
@@ -1309,8 +1301,8 @@ ${cl.map((c,o)=>`<linearGradient id="pg${o}" x1="0" y1="0" x2=".7" y2="1"><stop 
   marks.forEach(i=>h+=`<polygon points="${poly(i)}" fill="#e5484d99" pointer-events="none"/>`);
   if(sel!=null)h+=`<polygon points="${poly(sel)}" fill="#4cc9f088" pointer-events="none"/>`;
   geom.cells.forEach(c=>{const p=B[c.id];if(p){const f=cl[p.o];h+=`<text class="p" style="font-size:${(84*pcScale).toFixed(1)}px" x="${c.ctr[0]}" y="${c.ctr[1]+4}" transform="rotate(${-rot} ${c.ctr[0]} ${c.ctr[1]})" fill="url(#pg${p.o})" stroke="${lum(f)<90?"#e8e0d0":"#000"}">${G[p.t]}\uFE0E</text>`;}});
-  hl.forEach(i=>{const c=geom.cells[i];h+=B[i]?`<circle cx="${c.ctr[0]}" cy="${c.ctr[1]}" r="${(40*pcScale).toFixed(1)}" fill="none" stroke="#e5484d" stroke-width="8" pointer-events="none"/>`:`<circle cx="${c.ctr[0]}" cy="${c.ctr[1]}" r="${(15*pcScale).toFixed(1)}" fill="#000a" pointer-events="none"/>`;});
-  arrows.forEach(([a,z])=>{const pt=arrowPath(a,z).map(i=>geom.cells[i].ctr.slice()),L=pt.length,u=nrm([pt[L-1][0]-pt[L-2][0],pt[L-1][1]-pt[L-2][1]]);pt[L-1][0]-=u[0]*14;pt[L-1][1]-=u[1]*14;
+  h+=specOverlay(rot,pcScale);hl.forEach(i=>{const c=geom.cells[i];h+=B[i]?`<circle cx="${c.ctr[0]}" cy="${c.ctr[1]}" r="${(40*pcScale).toFixed(1)}" fill="none" stroke="#e5484d" stroke-width="8" pointer-events="none"/>`:`<circle cx="${c.ctr[0]}" cy="${c.ctr[1]}" r="${(15*pcScale).toFixed(1)}" fill="#000a" pointer-events="none"/>`;});
+  arrows.forEach(([a,z])=>{const pt=(arrowPath(a,z)||[a,z]).map(i=>geom.cells[i].ctr.slice()),L=pt.length,u=nrm([pt[L-1][0]-pt[L-2][0],pt[L-1][1]-pt[L-2][1]]);pt[L-1][0]-=u[0]*14;pt[L-1][1]-=u[1]*14;
    h+=`<polyline points="${pt.map(p=>p.join(",")).join(" ")}" fill="none" stroke="#f59e0b" stroke-opacity=".85" stroke-width="14" stroke-linejoin="round" marker-end="url(#ah)" pointer-events="none"/>`;});
   h+=renderCaptureEffectSvg(captureFx, rot, pcScale);
   h+=`</g>`;
@@ -1334,7 +1326,7 @@ ${cl.map((c,o)=>`<linearGradient id="pg${o}" x1="0" y1="0" x2=".7" y2="1"><stop 
   const finalStatus = isDraw ? "Remis" : (status || timeoutStatus);
   const w=alive.reduce((x,y)=>x+y,0)==1?alive.indexOf(1):-1;
   const waitPrefix = (!clockState.running && !finalStatus && w<0 && !serverGameOver) ? "[Czeka na start] " : "";
-  turn_.textContent=finalStatus?finalStatus:w>=0?`Wygrywa: ${playerName(w)} — wygrales fartem`:`${waitPrefix}Ruch: ${playerName(turn)}${turn===MY_SEAT?" (TWÓJ)":""}${inCheck(turn)?" – SZACH!":""}`;
+  turn_.textContent=finalStatus?finalStatus:w>=0?`Wygrywa: ${playerName(w)} — wygrales fartem`:`${waitPrefix}Ruch: ${playerName(turn)}${turn===MY_SEAT?" (TWÓJ)":""}${inCheck(turn)?" – SZACH!":""}${SP.pend?" — WYBIERZ CEL ❄":""}`;
   turn_.style.color=cl[w>=0?w:turn];
 
   const drawBtn=$("drawBtn");
@@ -1570,7 +1562,7 @@ $("reset").onclick=e=>{
 $("modePick").addEventListener("click",e=>{
  const card=e.target.closest(".mode-card");
  if(!card||card.disabled)return;
- lobbyMode=card.dataset.mode;
+if(card.dataset.mode==="admin"){const pw=prompt("Hasło admina:");if(pw!=="444")return;} lobbyMode=card.dataset.mode;
  syncLobbyModeUI();
  if(lobbyMode!=="monopoly"){
   setBoardMode(lobbyMode);
@@ -1648,7 +1640,7 @@ if(urlRoom) $("codeIn").value=urlRoom.toUpperCase();
 $("nick").value=localStorage.getItem("sz3_nick")||"";
 
 function setBoardMode(mode){
- const nextMode=mode==="monopoly"?"monopoly":(mode==="big"?"big":"classic");
+ const nextMode=mode==="monopoly"?"monopoly":((mode==="big"||mode==="admin")?"big":"classic");
  if(nextMode!==activeMode){
   activeMode=nextMode;
   if(nextMode!=="monopoly"){
@@ -1663,12 +1655,12 @@ function setBoardMode(mode){
 function enterRoom(code){
  const nick=$("nick").value.trim()||"Gracz";
  localStorage.setItem("sz3_nick",nick);
- socket.emit("setName",nick);
+ADMIN=(lobbyMode==="admin");socket.emit("setName",nick);
  socket.emit("joinRoom",{
   roomCode:code,
   name:nick,
   preferredColor:lobbyColor,
-  gameMode:lobbyMode,
+gameMode:(lobbyMode==="admin"?"big":lobbyMode),
   totalMinutes:lobbyMinutes,
   monopolyPlayers:lobbyMonoPlayers
  },res=>{
@@ -1701,6 +1693,7 @@ function syncState(st,initial=false){
  drawOfferBy=st.drawOfferBy ?? null;
  isDraw=!!st.isDraw;
  serverGameOver=!!st.gameOver;
+if(Array.isArray(st.sp)&&st.sp.length===3)SPERM=st.sp.slice();
 
  if(st.monopoly){
   const prevSeq = monoState.rollSeq || 0;
@@ -1783,6 +1776,7 @@ function syncState(st,initial=false){
 
 socket.on("roomUpdate",st=>syncState(st,false));
 setInterval(renderClocks,250);
+{const adm=document.createElement("button");adm.type="button";adm.className="mode-card";adm.dataset.mode="admin";adm.innerHTML='<span class="mode-ico">🛠</span><span class="mode-name">Admin</span><span class="mode-sub">testy, bez limitów</span>';$("modePick").appendChild(adm);}setInterval(()=>{if(ADMIN&&activeMode==="big"){$("modeBadge").textContent="ADMIN • Big 3v3";$("timePoolInfo").textContent="Pula: ∞ (admin)";}},300);
 
 rebuild(0,true,false);draw();
 </script></body></html>
