@@ -938,29 +938,31 @@ const isBoardCenterPt = pt => Math.hypot(pt[0] - C[0], pt[1] - C[1]) < 4;
 const dnext = (c, k) => {
   if (!geom.cells[c]) return null;
   const vk = geom.cells[c].keys[k], l = geom.vm.get(vk);
-  if (!l || l.length < 4) return null;
+  if (!l || l.length < 2) return null;
   const vPt = geom.cells[c].pts[k];
-  if (!vPt || isBoardCenterPt(vPt)) return null;
   const sameColCands = l.filter(o => o !== c && geom.col[o] === geom.col[c] && !geom.cells[c].n.some(n => n && n[0] === o));
   if (!sameColCands.length) return null;
   const cCtr = geom.cells[c].ctr;
-  const vecIn = [vPt[0] - cCtr[0], vPt[1] - cCtr[1]];
+  const vecIn = vPt ? [vPt[0] - cCtr[0], vPt[1] - cCtr[1]] : [0, 0];
   const l1 = Math.hypot(...vecIn) || 1;
-  let best = null, bestCos = -Infinity;
+  let best = null, bestScore = -Infinity;
   for (const o of sameColCands) {
     if (!geom.cells[o]) continue;
     const oCtr = geom.cells[o].ctr;
-    const vecOut = [oCtr[0] - vPt[0], oCtr[1] - vPt[1]];
+    const vecOut = vPt ? [oCtr[0] - vPt[0], oCtr[1] - vPt[1]] : [oCtr[0] - cCtr[0], oCtr[1] - cCtr[1]];
     const l2 = Math.hypot(...vecOut) || 1;
     const cos = (vecIn[0] * vecOut[0] + vecIn[1] * vecOut[1]) / (l1 * l2);
-    if (cos > 0.72 && cos > bestCos) {
-      bestCos = cos;
+    if (cos > 0.35 && cos > bestScore) {
+      bestScore = cos;
       best = o;
     }
   }
-  if (best == null) return null;
+  if (best == null) {
+    best = sameColCands[0];
+  }
+  if (best == null || !geom.cells[best]) return null;
   const ki = geom.cells[best].keys.indexOf(vk);
-  return ki >= 0 ? [best, ki] : null;
+  return ki >= 0 ? [best, ki] : [best, 0];
 };
 const drays = (c, k) => {
   const r = [], seen = new Set([c]);
