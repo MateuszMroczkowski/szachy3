@@ -419,7 +419,7 @@ const SP_CARD_DATA = [
 
 const specOn = () => activeMode === "big";
 const specEffectAt = b => { const i = SPC.indexOf(b); return (i < 0 || !specOn()) ? -1 : SPERM[i]; };
-const freezeTargets = o => B.map((x, c) => x && x.o !== o && alive[x.o] && x.t !== "q" && x.t !== "k" ? c : -1).filter(c => c >= 0);
+const freezeTargets = o => Array.isArray(B) ? B.map((x, c) => x && x.o !== o && alive[x.o] && x.t !== "q" && x.t !== "k" ? c : -1).filter(c => c >= 0) : [];
 
 function toast(msg) {
   let t = document.getElementById("toast");
@@ -470,7 +470,7 @@ function closeSpecialCard(accepted) {
 
 function applySpecial(b, p, r, quiet) {
   const ef = specEffectAt(b);
-  if (ef < 0 || SP.used[p.o][b]) return "";
+  if (ef < 0 || !p || SP.used[p.o][b]) return "";
   SP.used[p.o][b] = 1;
   const o = p.o, R = i => (r && typeof r[i] === "number") ? r[i] : .5, good = R(0) < .7;
   const own = () => B.map((x, c) => x && x.o === o && x.t !== "q" && x.t !== "k" ? c : -1).filter(c => c >= 0);
@@ -478,7 +478,7 @@ function applySpecial(b, p, r, quiet) {
   if (ef === 0) {
     if (good) {
       const free = [];
-      [[0, 5], [1, 2], [3, 4]][o].forEach(q => { for (let k = 0; k < 25; k++) { const c = q * 25 + k; if (!B[c] && !SPC.includes(c)) free.push(c); } });
+      [[0, 5], [1, 2], [3, 4]][o].forEach(q => { for (let k = 0; k < 25; k++) { const c = q * 25 + k; if (c < B.length && !B[c] && !SPC.includes(c)) free.push(c); } });
       if (free.length) { const c = free[Math.floor(R(1) * free.length)], t = "nbr"[Math.floor(R(2) * 3)]; B[c] = { t, o, moved: 1 }; txt = ` ✨+${G[t]}${geom.cells[c].name}`; }
       else txt = " ✨ brak miejsca";
     } else {
@@ -517,6 +517,7 @@ function specCells(rot, sc) {
   if (!specOn()) return "";
   let h = "";
   SPC.forEach((id, i) => {
+    if (id >= geom.cells.length) return;
     const c = geom.cells[id], ef = SPERM[i], col = SPCOL[ef];
     h += `<polygon points="${c.pts.map(p => p.join(",")).join(" ")}" fill="${col}" fill-opacity=".55" stroke="${col}" stroke-width="5" pointer-events="none"/>`;
     h += `<text class="lb" style="font-size:${(34 * sc).toFixed(1)}px" x="${c.ctr[0]}" y="${c.ctr[1] - 18}" transform="rotate(${-rot} ${c.ctr[0]} ${c.ctr[1]})">${SPICO[ef]}</text>`;
@@ -537,7 +538,7 @@ function specOverlay(rot, sc) {
       h += `<text x="${x + 28 * sc}" y="${y - 28 * sc}" transform="${rt}" style="font-size:${(22 * sc).toFixed(1)}px;fill:#fff;font-weight:900" text-anchor="middle" dominant-baseline="central" pointer-events="none">❄${p.fz}</text>`;
     }
   });
-  if (SP.pend && canCurrentUserMove()) freezeTargets(SP.pend.o).forEach(i => { const c = geom.cells[i]; h += `<circle cx="${c.ctr[0]}" cy="${c.ctr[1]}" r="${(46 * sc).toFixed(1)}" fill="none" stroke="#8ff3ff" stroke-width="7" stroke-dasharray="10 6" pointer-events="none"/>`; });
+  if (SP.pend && canCurrentUserMove()) freezeTargets(SP.pend.o).forEach(i => { const c = geom.cells[i]; if (!c) return; h += `<circle cx="${c.ctr[0]}" cy="${c.ctr[1]}" r="${(46 * sc).toFixed(1)}" fill="none" stroke="#8ff3ff" stroke-width="7" stroke-dasharray="10 6" pointer-events="none"/>`; });
   return h;
 }
 
@@ -706,7 +707,10 @@ function buildBoardGeometry(mode) {
 }
 
 let geom = buildBoardGeometry("classic");
-const go = (c, e) => geom.cells[c].n[e];
+const go = (c, e) => {
+  if (c == null || c < 0 || c >= geom.cells.length) return null;
+  return geom.cells[c].n[e] || null;
+};
 
 let B, turn, alive, sel = null, hl = [], arrows = [], marks = new Set(), rs = null, last = null, homeRow = [], status = "", mv = [], notes = [], pos = 0, cols = [0, 1, 2, 4], theme = "w1", arrMode = false;
 
@@ -759,7 +763,7 @@ function isGameOverNow() {
 }
 
 function handleTimeoutsIfNeeded() {
-  if (ADMIN || activeMode === "monopoly" || !B || !alive || !clockState.running) return false;
+  if (ADMIN || activeMode === "monopoly" || !Array.isArray(B) || !Array.isArray(alive) || !clockState.running) return false;
   if (isGameOverNow()) return false;
   const { remainingMs } = getLiveClocks();
   let changed = false;
@@ -918,26 +922,39 @@ function setup() {
   });
 }
 
-const slide = (list, me) => { const r = []; for (const d of list) { if (B[d] == null) { r.push(d); continue } if (B[d].o != me) r.push(d); break } return r; };
+const slide = (list, me) => {
+  const r = [];
+  if (!Array.isArray(list)) return r;
+  for (const d of list) {
+    if (d == null || d < 0 || d >= B.length) continue;
+    if (B[d] == null) { r.push(d); continue; }
+    if (B[d].o != me) r.push(d);
+    break;
+  }
+  return r;
+};
 const rays = (c, e) => { const r = []; let x = go(c, e); while (x) { r.push(x[0]); x = go(x[0], (x[1] + 2) % 4); } return r; };
+const isBoardCenterPt = pt => Math.hypot(pt[0] - C[0], pt[1] - C[1]) < 4;
 const dnext = (c, k) => {
+  if (!geom.cells[c]) return null;
   const vk = geom.cells[c].keys[k], l = geom.vm.get(vk);
   if (!l || l.length < 4) return null;
-  const nonAdj = l.filter(o => o !== c && !geom.cells[c].n.some(n => n && n[0] === o));
-  if (!nonAdj.length) return null;
-  const vPt = geom.cells[c].pts[k], cCtr = geom.cells[c].ctr;
+  const vPt = geom.cells[c].pts[k];
+  if (!vPt || isBoardCenterPt(vPt)) return null;
+  const sameColCands = l.filter(o => o !== c && geom.col[o] === geom.col[c] && !geom.cells[c].n.some(n => n && n[0] === o));
+  if (!sameColCands.length) return null;
+  const cCtr = geom.cells[c].ctr;
   const vecIn = [vPt[0] - cCtr[0], vPt[1] - cCtr[1]];
   const l1 = Math.hypot(...vecIn) || 1;
-  let best = null, bestScore = -Infinity;
-  for (const o of nonAdj) {
+  let best = null, bestCos = -Infinity;
+  for (const o of sameColCands) {
+    if (!geom.cells[o]) continue;
     const oCtr = geom.cells[o].ctr;
     const vecOut = [oCtr[0] - vPt[0], oCtr[1] - vPt[1]];
     const l2 = Math.hypot(...vecOut) || 1;
     const cos = (vecIn[0] * vecOut[0] + vecIn[1] * vecOut[1]) / (l1 * l2);
-    const sameColBonus = (geom.col[o] === geom.col[c]) ? 0.2 : 0;
-    const score = cos + sameColBonus;
-    if (cos > 0.45 && score > bestScore) {
-      bestScore = score;
+    if (cos > 0.72 && cos > bestCos) {
+      bestCos = cos;
       best = o;
     }
   }
@@ -958,6 +975,7 @@ const drays = (c, k) => {
 
 function knightPaths(c) {
   const res = new Map();
+  if (!geom.cells[c]) return res;
   const me = B[c]?.o;
   const add = (target, path) => {
     if (target == null || target === c || target < 0 || target >= geom.cells.length) return;
@@ -989,8 +1007,9 @@ function knightPaths(c) {
     const vk = cKeys[k];
     const verts = geom.vm.get(vk);
     if (!verts || verts.length < 4) continue;
-    const opp = verts.filter(o => o !== c && geom.col[o] !== geom.col[c] && !geom.cells[c].n.some(n => n && n[0] == o));
+    const opp = verts.filter(o => o !== c && !geom.cells[c].n.some(n => n && n[0] == o));
     for (const o of opp) {
+      if (!geom.cells[o]) continue;
       const ki = geom.cells[o].keys.indexOf(vk);
       if (ki < 0) continue;
       const oppEdge = (ki + 2) % 4;
@@ -1018,13 +1037,24 @@ const arrowPath = (a, z) => {
 };
 
 function pseudo(c) {
-  const p = B[c], me = p.o; let out = [];
+  const p = B[c];
+  if (!p || !geom.cells[c]) return [];
+  const me = p.o;
+  let out = [];
   const R = () => [0, 1, 2, 3].forEach(e => out.push(...slide(rays(c, e), me)));
   const Bi = () => [0, 1, 2, 3].forEach(k => out.push(...slide(drays(c, k), me)));
   if (p.t == "r") R(); else if (p.t == "b") Bi(); else if (p.t == "q") { R(); Bi(); }
   else if (p.t == "n") out = knight(c).filter(d => !B[d] || B[d].o != me);
-  else if (p.t == "k") { const s = new Set(); geom.cells[c].n.forEach(n => n && s.add(n[0])); geom.cells[c].keys.forEach(k => geom.vm.get(k).forEach(d => s.add(d))); s.delete(c); out = [...s].filter(d => !B[d] || B[d].o != me); }
-  else {
+  else if (p.t == "k") {
+    const s = new Set();
+    geom.cells[c].n.forEach(n => n && s.add(n[0]));
+    geom.cells[c].keys.forEach(k => {
+      const list = geom.vm.get(k);
+      if (Array.isArray(list)) list.forEach(d => s.add(d));
+    });
+    s.delete(c);
+    out = [...s].filter(d => d >= 0 && d < B.length && (!B[d] || B[d].o != me));
+  } else {
     const a = go(c, p.h);
     if (a && !B[a[0]]) { out.push(a[0]); const b = go(a[0], (a[1] + 2) % 4); if (!p.moved && b && !B[b[0]]) out.push(b[0]); }
     if (a) [1, 3].forEach(t => { const d = go(a[0], (a[1] + t) % 4); if (d && B[d[0]] && B[d[0]].o != me) out.push(d[0]); });
@@ -1033,9 +1063,25 @@ function pseudo(c) {
 }
 
 const fwdAfterTurn = (fc, fe, s, dd) => { const vi = s == (fe + 1) % 4 ? (fe + 1) % 4 : fe, k = geom.cells[dd[0]].keys.indexOf(geom.cells[fc].keys[vi]); return k < 0 ? (dd[1] + 2) % 4 : [(k + 3) % 4, k].find(e => e != dd[1]); };
-const att = c => { const p = B[c]; if (p.t != "p") return pseudo(c); const a = go(c, p.h), r = []; if (a) [1, 3].forEach(t => { const d = go(a[0], (a[1] + t) % 4); d && r.push(d[0]); }); return r; };
-const attacked = (x, o) => { for (let c = 0; c < geom.cells.length; c++) { const p = B[c]; if (p && p.o != o && alive[p.o] && !(p.fz > 0) && att(c).includes(x)) return true; } return false; };
-const inCheck = o => { const k = B.findIndex(p => p && p.o == o && p.t == "k"); return k >= 0 && !B[k].sh && attacked(k, o); };
+const att = c => {
+  const p = B[c];
+  if (!p) return [];
+  if (p.t != "p") return pseudo(c);
+  const a = go(c, p.h), r = [];
+  if (a) [1, 3].forEach(t => { const d = go(a[0], (a[1] + t) % 4); d && r.push(d[0]); });
+  return r;
+};
+const attacked = (x, o) => {
+  for (let c = 0; c < geom.cells.length; c++) {
+    const p = B[c];
+    if (p && p.o != o && alive[p.o] && !(p.fz > 0) && att(c).includes(x)) return true;
+  }
+  return false;
+};
+const inCheck = o => {
+  const k = B.findIndex(p => p && p.o == o && p.t == "k");
+  return k >= 0 && !B[k].sh && attacked(k, o);
+};
 
 function findCastlingRookIndex(o, ki, dir) {
   const hr = homeRow[o];
@@ -1051,10 +1097,19 @@ function findCastlingRookIndex(o, ki, dir) {
 }
 
 function legal(c) {
-  const p = B[c], o = p.o, out = []; if (p.fz > 0) return [];
-  for (const b of pseudo(c)) { if (B[b] && B[b].sh && B[b].o !== o) continue; const t = B[b]; B[b] = p; B[c] = null; const ok = !inCheck(o); B[c] = p; B[b] = t; if (ok) out.push(b); }
+  const p = B[c];
+  if (!p) return [];
+  const o = p.o, out = [];
+  if (p.fz > 0) return [];
+  for (const b of pseudo(c)) {
+    if (B[b] && B[b].sh && B[b].o !== o) continue;
+    const t = B[b]; B[b] = p; B[c] = null;
+    const ok = !inCheck(o);
+    B[c] = p; B[b] = t;
+    if (ok) out.push(b);
+  }
   if (p.t == "k" && !p.moved) {
-    const hr = homeRow[o], ki = hr.indexOf(c);
+    const hr = homeRow[o], ki = hr ? hr.indexOf(c) : -1;
     if (ki >= 0 && !inCheck(o)) {
       for (const dir of [-1, 1]) {
         const ri = findCastlingRookIndex(o, ki, dir);
@@ -1075,23 +1130,48 @@ function legal(c) {
   }
   return [...new Set(out)];
 }
-const hasLegal = o => B.some((p, c) => p && p.o == o && legal(c).length);
+const hasLegal = o => {
+  if (!Array.isArray(B)) return false;
+  return B.some((p, c) => p && p.o == o && legal(c).length > 0);
+};
+
 function advance() {
   if (SP.pend || ADMIN) return;
   status = "";
-  for (let g = 0; g < 4; g++) {
+  [0, 1, 2].forEach(o => {
+    if (alive[o]) {
+      const hasKing = B.some(x => x && x.o === o && x.t === "k");
+      if (!hasKing) {
+        alive[o] = 0;
+        B = B.map(x => x && x.o === o ? null : x);
+      }
+    }
+  });
+  const aliveCount = alive.reduce((x, y) => x + y, 0);
+  if (aliveCount < 2) return;
+
+  for (let steps = 0; steps < 6; steps++) {
     turn = (turn + 1) % 3;
-    if (!alive[turn]) continue; if (SP.skip[turn] > 0) { SP.skip[turn]--; continue; }
-    if (alive.reduce((x, y) => x + y, 0) < 2) return;
-    if (hasLegal(turn)) return; if (!inCheck(turn) && B.some(x => x && x.o === turn && x.fz > 0)) continue;
-    if (inCheck(turn)) {
-      B = B.map(x => x && x.o == turn ? null : x);
-      alive[turn] = 0;
-      if (alive.reduce((x, y) => x + y, 0) < 2) return;
+    if (!alive[turn]) continue;
+    if (SP.skip[turn] > 0) {
+      SP.skip[turn]--;
       continue;
     }
+    if (hasLegal(turn)) return;
+    if (!inCheck(turn) && B.some(x => x && x.o === turn && x.fz > 0)) continue;
+  }
+
+  const anyCanMove = [0, 1, 2].some(o => alive[o] && hasLegal(o));
+  if (!anyCanMove) {
     status = "Pat: remis";
-    return;
+  } else {
+    for (let o = 0; o < 3; o++) {
+      const cand = (turn + o) % 3;
+      if (alive[cand] && hasLegal(cand)) {
+        turn = cand;
+        break;
+      }
+    }
   }
 }
 
@@ -1174,6 +1254,7 @@ function triggerMoveFx(a, b, attackerType, attackerOwner, victimType) {
 
 function apply(a, b, promo, quiet, r) {
   if (a === -1) return applyFreezePick(b, quiet);
+  if (!B[a]) return { text: "", o: turn };
   { const mo = B[a].o; B.forEach(x => { if (x && x.o === mo) { x.sh = 0; if (x.fz > 0) x.fz--; } }); }
   const p = B[a], t = B[b], cap = !!t, pt = p.t, who = p.o, vicPt = t ? t.t : null; let note = null;
   if (p.t == "p") {
@@ -1183,7 +1264,7 @@ function apply(a, b, promo, quiet, r) {
     else if (f) for (const tt of [1, 3]) { const sd = (f[1] + tt) % 4, d = go(f[0], sd); if (d && d[0] == b) { p.h = fwdAfterTurn(f[0], (f[1] + 2) % 4, sd, d); break; } }
   }
   if (p.t == "k" && !p.moved) {
-    const hr = homeRow[p.o], ki = hr.indexOf(a), bi = hr.indexOf(b);
+    const hr = homeRow[p.o], ki = hr ? hr.indexOf(a) : -1, bi = hr ? hr.indexOf(b) : -1;
     if (ki >= 0 && bi >= 0 && Math.abs(bi - ki) >= 2) {
       const dir = Math.sign(bi - ki);
       const ri = findCastlingRookIndex(p.o, ki, dir);
@@ -1192,7 +1273,7 @@ function apply(a, b, promo, quiet, r) {
         const rookDest = hr[bi - dir];
         B[hr[ri]] = null;
         B[rookDest] = rk;
-        rk.moved = 1;
+        if (rk) rk.moved = 1;
         const dist = Math.abs(bi - ki);
         note = dist >= 3 ? "O-O-O-O" : (dir > 0 ? "O-O" : "O-O-O");
       }
@@ -1223,12 +1304,12 @@ function apply(a, b, promo, quiet, r) {
     }
   }
   advance();
-  return { text: (note || (G[pt] + geom.cells[a].name + (cap ? "×" : "→") + geom.cells[b].name + promoTag)) + spTxt, o: who };
+  return { text: (note || (G[pt] + (geom.cells[a]?.name || "") + (cap ? "×" : "→") + (geom.cells[b]?.name || "") + promoTag)) + spTxt, o: who };
 }
 
 function rebuild(n, quiet = true, triggerLatestFx = false) {
   setup(); notes = [];
-  for (let k = 0; k < n; k++) {
+  for (let k = 0; k < n && k < mv.length; k++) {
     const isLatest = triggerLatestFx && (k === n - 1);
     notes.push(apply(mv[k][0], mv[k][1], mv[k][2], quiet || !isLatest, mv[k][3]));
   }
@@ -1542,18 +1623,19 @@ ${cl.map((c, o) => `<linearGradient id="pg${o}" x1="0" y1="0" x2=".7" y2="1"><st
     }
     h += specCells(rot, lbScale); if (T[2] == 2) h += `<g clip-path="url(#hx)" style="mix-blend-mode:multiply;pointer-events:none"><rect x="230" y="0" width="1520" height="1310" filter="url(#mb)" opacity=".6"/></g>`;
     if (lab.checked) geom.cells.forEach(c => { if (!B[c.id]) h += `<text class="lb" style="font-size:${(22 * lbScale).toFixed(1)}px" x="${c.ctr[0]}" y="${c.ctr[1]}" transform="rotate(${-rot} ${c.ctr[0]} ${c.ctr[1]})" fill="${geom.col[c.id] ? "#ffffffb0" : "#000000a0"}">${c.name}</text>`; });
-    if (last) last.forEach(i => h += `<polygon points="${poly(i)}" fill="#ffe14d77" pointer-events="none"/>`);
+    if (last) last.forEach(i => { if (geom.cells[i]) h += `<polygon points="${poly(i)}" fill="#ffe14d77" pointer-events="none"/>`; });
     [0, 1, 2].forEach(o => {
       if (alive[o] && inCheck(o)) {
         const ki = B.findIndex(p => p && p.o == o && p.t == "k");
         if (ki >= 0) h += `<polygon points="${poly(ki)}" fill="#ff2a2a66" stroke="#ff3b30" stroke-width="4" pointer-events="none"/>`;
       }
     });
-    marks.forEach(i => h += `<polygon points="${poly(i)}" fill="#e5484d99" pointer-events="none"/>`);
-    if (sel != null) h += `<polygon points="${poly(sel)}" fill="#4cc9f088" pointer-events="none"/>`;
+    marks.forEach(i => { if (geom.cells[i]) h += `<polygon points="${poly(i)}" fill="#e5484d99" pointer-events="none"/>`; });
+    if (sel != null && geom.cells[sel]) h += `<polygon points="${poly(sel)}" fill="#4cc9f088" pointer-events="none"/>`;
     geom.cells.forEach(c => { const p = B[c.id]; if (p) { const f = cl[p.o]; h += `<text class="p" style="font-size:${(84 * pcScale).toFixed(1)}px" x="${c.ctr[0]}" y="${c.ctr[1] + 4}" transform="rotate(${-rot} ${c.ctr[0]} ${c.ctr[1]})" fill="url(#pg${p.o})" stroke="${lum(f) < 90 ? "#e8e0d0" : "#000"}">${G[p.t]}\uFE0E</text>`; } });
-    h += specOverlay(rot, pcScale); hl.forEach(i => { const c = geom.cells[i]; h += B[i] ? `<circle cx="${c.ctr[0]}" cy="${c.ctr[1]}" r="${(40 * pcScale).toFixed(1)}" fill="none" stroke="#e5484d" stroke-width="8" pointer-events="none"/>` : `<circle cx="${c.ctr[0]}" cy="${c.ctr[1]}" r="${(15 * pcScale).toFixed(1)}" fill="#000a" pointer-events="none"/>`; });
+    h += specOverlay(rot, pcScale); hl.forEach(i => { const c = geom.cells[i]; if (!c) return; h += B[i] ? `<circle cx="${c.ctr[0]}" cy="${c.ctr[1]}" r="${(40 * pcScale).toFixed(1)}" fill="none" stroke="#e5484d" stroke-width="8" pointer-events="none"/>` : `<circle cx="${c.ctr[0]}" cy="${c.ctr[1]}" r="${(15 * pcScale).toFixed(1)}" fill="#000a" pointer-events="none"/>`; });
     arrows.forEach(([a, z]) => {
+      if (!geom.cells[a] || !geom.cells[z]) return;
       const pt = (arrowPath(a, z) || [a, z]).map(i => geom.cells[i].ctr.slice()), L = pt.length, u = nrm([pt[L - 1][0] - pt[L - 2][0], pt[L - 1][1] - pt[L - 2][1]]); pt[L - 1][0] -= u[0] * 14; pt[L - 1][1] -= u[1] * 14;
       h += `<polyline points="${pt.map(p => p.join(",")).join(" ")}" fill="none" stroke="#f59e0b" stroke-opacity=".85" stroke-width="14" stroke-linejoin="round" marker-end="url(#ah)" pointer-events="none"/>`;
     });
